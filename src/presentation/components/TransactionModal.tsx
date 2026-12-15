@@ -1,5 +1,5 @@
 import { SearchableSelect } from './SearchableSelect';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { CustomPaymentMethod } from '../../domain/shared/PaymentMethod';
 import { FormattedNumberInput } from './FormattedNumberInput';
 import {
@@ -142,6 +142,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
   }, [isOpen, expenseRepo, personaPadreId]);
 
+  const resolvePaymentMethodId = useCallback((raw?: string): string => {
+    if (!raw) return defaultMethodId;
+    const trimmed = raw.trim();
+    const lower = trimmed.toLowerCase();
+    const byId = activeMethods.find(pm => pm.id === trimmed);
+    if (byId) return byId.id;
+    const byExactName = activeMethods.find(pm => pm.name.toLowerCase() === lower);
+    if (byExactName) return byExactName.id;
+    const byPartialName = activeMethods.find(pm => pm.name.toLowerCase().includes(lower) || lower.includes(pm.name.toLowerCase()));
+    if (byPartialName) return byPartialName.id;
+    if (lower.includes('tarjeta')) {
+      return activeMethods.find(pm => pm.type === 'card')?.id || defaultMethodId;
+    }
+    if (lower.includes('efectivo') || lower.includes('caja')) {
+      return activeMethods.find(pm => pm.type === 'cash')?.id || defaultMethodId;
+    }
+    if (lower.includes('naranja') || lower.includes('banco') || lower.includes('transfer')) {
+      return activeMethods.find(pm => pm.type === 'bank')?.id || defaultMethodId;
+    }
+    return defaultMethodId;
+  }, [activeMethods, defaultMethodId]);
+
   useEffect(() => {
     if (isOpen) {
       const nextDirection: 'income' | 'expense' = initialData?.direction || 'expense';
@@ -150,7 +172,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setDescription(initialData?.description || '');
       setAmount(initialData?.amount || 0);
       setDirection(nextDirection);
-      setPaymentMethod(receiptDraft ? '' : initialData?.paymentMethod || defaultMethodId);
+      setPaymentMethod(receiptDraft ? '' : resolvePaymentMethodId(initialData?.paymentMethod));
       setOccurredOn(initialData?.occurredOn ?? argentinaDate());
       setBillDueDate(initialData?.billDueDate ?? '');
       setOpNumber(initialData?.opNumber ?? '');

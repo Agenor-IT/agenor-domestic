@@ -833,6 +833,8 @@ export const App: React.FC = () => {
               onViewTransaction={handleOpenViewTransactionModal}
               onEditTransaction={handleOpenEditTransactionModal}
               onDeleteTransaction={handleDeleteTransaction}
+              onRefresh={invalidateAllDomesticQueries}
+              isRefreshing={journalQuery.isFetching || accountsLoading}
             />
           )}
 

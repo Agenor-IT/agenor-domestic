@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Eye, Pencil, Trash2, X } from 'lucide-react';
+import { Eye, Pencil, RefreshCw, Trash2, X } from 'lucide-react';
 import {
   DIARIO_BOOKS,
   DiarioBookId,
@@ -29,6 +29,8 @@ interface DiarioViewProps {
   onViewTransaction: (tx: TransactionItem) => void;
   onEditTransaction: (tx: TransactionItem) => void;
   onDeleteTransaction: (txId: string) => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }
 
 const READONLY_TOOLTIP = 'Solo lectura: asiento contable / anulación (partida doble)';
@@ -45,6 +47,8 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   onViewTransaction,
   onEditTransaction,
   onDeleteTransaction,
+  onRefresh,
+  isRefreshing = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectEntry, setInspectEntry] = useState<DomJournalEntryDTO | null>(null);
@@ -191,6 +195,18 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              title="Actualizar movimientos de la tabla sin recargar la página"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>Actualizar</span>
+            </button>
+          )}
           {onOpenTransfer && (
             <button
               type="button"
