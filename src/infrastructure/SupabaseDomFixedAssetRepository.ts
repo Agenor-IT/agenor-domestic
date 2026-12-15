@@ -6,7 +6,6 @@ import { DomFixedAssetDTO } from '../domain/assets/DomFixedAsset';
 const LOCAL_STORAGE_KEY = 'dom_fixed_assets_data';
 
 export class SupabaseDomFixedAssetRepository implements IFixedAssetRepository {
-
   private getLocalAssets(): DomFixedAssetDTO[] {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (!raw) {
@@ -17,8 +16,8 @@ export class SupabaseDomFixedAssetRepository implements IFixedAssetRepository {
       const parsed: DomFixedAssetDTO[] = JSON.parse(raw);
       let modified = false;
       const cleaned = parsed
-        .filter(a => !['fa-1', 'fa-2', 'fa-3'].includes(a.id))
-        .map(a => {
+        .filter((a) => !['fa-1', 'fa-2', 'fa-3'].includes(a.id))
+        .map((a) => {
           if (!a.assetAccountId || a.assetAccountId < 30) {
             modified = true;
             if (a.category === 'vehiculos') {
@@ -50,10 +49,11 @@ export class SupabaseDomFixedAssetRepository implements IFixedAssetRepository {
       const { data, error } = await supabase
         .from('dom_fixed_assets')
         .select('*')
-        .eq('persona_padre_id', personaPadreId);
+        .eq('persona_padre_id', personaPadreId)
+        .order('id', { ascending: false });
 
-      if (!error && data && data.length > 0) {
-        return data.map(row => ({
+      if (!error && Array.isArray(data)) {
+        return data.map((row) => ({
           id: String(row.id),
           personaPadreId: row.persona_padre_id,
           code: row.code,
@@ -64,53 +64,51 @@ export class SupabaseDomFixedAssetRepository implements IFixedAssetRepository {
           usefulLifeYears: Number(row.useful_life_years),
           residualValue: Number(row.residual_value || 0),
           accumulatedDepreciation: Number(row.accumulated_depreciation || 0),
-          assetAccountId: Number(row.asset_account_id),
-          accumulatedDepreciationAccountId: Number(row.accumulated_depreciation_account_id),
-          depreciationExpenseAccountId: Number(row.depreciation_expense_account_id),
-          location: row.location,
-          notes: row.notes
+          assetAccountId: Number(row.asset_account_id || 0),
+          accumulatedDepreciationAccountId: Number(row.accumulated_depreciation_account_id || 0),
+          depreciationExpenseAccountId: Number(row.depreciation_expense_account_id || 0),
+          location: row.location || undefined,
+          notes: row.notes || undefined,
         }));
       }
     } catch (e) {
       console.warn('Tabla dom_fixed_assets no disponible en Supabase, utilizando fallback local persistente.', e);
     }
 
-    return this.getLocalAssets().filter(a => a.personaPadreId === personaPadreId);
+    return this.getLocalAssets().filter((a) => a.personaPadreId === personaPadreId);
   }
 
   public async createFixedAsset(asset: Omit<DomFixedAssetDTO, 'id'>): Promise<DomFixedAssetDTO> {
-    const newId = `fa-${Date.now()}`;
-    const fullAsset: DomFixedAssetDTO = { ...asset, id: newId };
+    const { data, error } = await supabase
+      .from('dom_fixed_assets')
+      .insert({
+        persona_padre_id: asset.personaPadreId,
+        code: asset.code,
+        name: asset.name,
+        category: asset.category,
+        acquisition_date: asset.acquisitionDate,
+        acquisition_cost: asset.acquisitionCost,
+        useful_life_years: asset.usefulLifeYears,
+        residual_value: asset.residualValue,
+        accumulated_depreciation: asset.accumulatedDepreciation,
+        asset_account_id: asset.assetAccountId || null,
+        accumulated_depreciation_account_id: asset.accumulatedDepreciationAccountId || null,
+        depreciation_expense_account_id: asset.depreciationExpenseAccountId || null,
+        location: asset.location || null,
+        notes: asset.notes || null,
+      })
+      .select()
+      .single();
 
-    try {
-      const { data, error } = await supabase
-        .from('dom_fixed_assets')
-        .insert({
-          persona_padre_id: asset.personaPadreId,
-          code: asset.code,
-          name: asset.name,
-          category: asset.category,
-          acquisition_date: asset.acquisitionDate,
-          acquisition_cost: asset.acquisitionCost,
-          useful_life_years: asset.usefulLifeYears,
-          residual_value: asset.residualValue,
-          accumulated_depreciation: asset.accumulatedDepreciation,
-          asset_account_id: asset.assetAccountId,
-          accumulated_depreciation_account_id: asset.accumulatedDepreciationAccountId,
-          depreciation_expense_account_id: asset.depreciationExpenseAccountId,
-          location: asset.location,
-          notes: asset.notes
-        })
-        .select()
-        .single();
-
-      if (!error && data) {
-        fullAsset.id = String(data.id);
-      }
-    } catch (e) {
-      console.warn('Falling back to local storage for createFixedAsset');
+    if (!error && data) {
+      return {
+        ...asset,
+        id: String(data.id),
+      };
     }
 
+    console.warn('Fallback local en createFixedAsset:', error?.message);
+    const fullAsset: DomFixedAssetDTO = { ...asset, id: `fa-${Date.now()}` };
     const current = this.getLocalAssets();
     current.push(fullAsset);
     this.saveLocalAssets(current);
@@ -118,52 +116,75 @@ export class SupabaseDomFixedAssetRepository implements IFixedAssetRepository {
   }
 
   public async updateFixedAsset(id: string, updates: Partial<DomFixedAssetDTO>): Promise<DomFixedAssetDTO> {
+    if (/^\d+$/.test(id)) {
+      const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (updates.code !== undefined) payload.code = updates.code;
+      if (updates.name !== undefined) payload.name = updates.name;
+      if (updates.category !== undefined) payload.category = updates.category;
+      if (updates.acquisitionDate !== undefined) payload.acquisition_date = updates.acquisitionDate;
+      if (updates.acquisitionCost !== undefined) payload.acquisition_cost = updates.acquisitionCost;
+      if (updates.usefulLifeYears !== undefined) payload.useful_life_years = updates.usefulLifeYears;
+      if (updates.residualValue !== undefined) payload.residual_value = updates.residualValue;
+      if (updates.accumulatedDepreciation !== undefined) payload.accumulated_depreciation = updates.accumulatedDepreciation;
+      if (updates.assetAccountId !== undefined) payload.asset_account_id = updates.assetAccountId || null;
+      if (updates.accumulatedDepreciationAccountId !== undefined) payload.accumulated_depreciation_account_id = updates.accumulatedDepreciationAccountId || null;
+      if (updates.depreciationExpenseAccountId !== undefined) payload.depreciation_expense_account_id = updates.depreciationExpenseAccountId || null;
+      if (updates.location !== undefined) payload.location = updates.location || null;
+      if (updates.notes !== undefined) payload.notes = updates.notes || null;
+
+      const { data, error } = await supabase
+        .from('dom_fixed_assets')
+        .update(payload)
+        .eq('id', Number(id))
+        .select()
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || 'No se pudo actualizar el bien.');
+      }
+
+      return {
+        id: String(data.id),
+        personaPadreId: data.persona_padre_id,
+        code: data.code,
+        name: data.name,
+        category: data.category,
+        acquisitionDate: data.acquisition_date,
+        acquisitionCost: Number(data.acquisition_cost),
+        usefulLifeYears: Number(data.useful_life_years),
+        residualValue: Number(data.residual_value || 0),
+        accumulatedDepreciation: Number(data.accumulated_depreciation || 0),
+        assetAccountId: Number(data.asset_account_id || 0),
+        accumulatedDepreciationAccountId: Number(data.accumulated_depreciation_account_id || 0),
+        depreciationExpenseAccountId: Number(data.depreciation_expense_account_id || 0),
+        location: data.location || undefined,
+        notes: data.notes || undefined,
+      };
+    }
+
     const assets = this.getLocalAssets();
-    const idx = assets.findIndex(a => a.id === id);
+    const idx = assets.findIndex((a) => a.id === id);
     if (idx < 0) throw new Error('Bien de uso no encontrado');
 
     const updated = { ...assets[idx], ...updates };
     assets[idx] = updated;
     this.saveLocalAssets(assets);
-
-    try {
-      await supabase
-        .from('dom_fixed_assets')
-        .update({
-          code: updated.code,
-          name: updated.name,
-          category: updated.category,
-          acquisition_date: updated.acquisitionDate,
-          acquisition_cost: updated.acquisitionCost,
-          useful_life_years: updated.usefulLifeYears,
-          residual_value: updated.residualValue,
-          accumulated_depreciation: updated.accumulatedDepreciation,
-          asset_account_id: updated.assetAccountId,
-          accumulated_depreciation_account_id: updated.accumulatedDepreciationAccountId,
-          depreciation_expense_account_id: updated.depreciationExpenseAccountId,
-          location: updated.location,
-          notes: updated.notes
-        })
-        .eq('id', id);
-    } catch (e) {
-      // Supabase ignore if fallback
-    }
-
     return updated;
   }
 
   public async deleteFixedAsset(id: string): Promise<boolean> {
-    const assets = this.getLocalAssets();
-    const filtered = assets.filter(a => a.id !== id);
-    this.saveLocalAssets(filtered);
-
-    try {
-      await supabase
+    if (/^\d+$/.test(id)) {
+      const { error } = await supabase
         .from('dom_fixed_assets')
         .delete()
-        .eq('id', id);
-    } catch (e) {
-      // Supabase ignore if fallback
+        .eq('id', Number(id));
+      if (error) throw new Error(error.message || 'No se pudo eliminar el bien.');
+    }
+
+    const assets = this.getLocalAssets();
+    const filtered = assets.filter((a) => a.id !== id);
+    if (filtered.length !== assets.length) {
+      this.saveLocalAssets(filtered);
     }
 
     return true;
@@ -177,7 +198,7 @@ export class SupabaseDomFixedAssetRepository implements IFixedAssetRepository {
     periodDescription: string
   ): Promise<{ success: boolean; entryNumber: number; message: string }> {
     const assets = await this.getFixedAssets(personaPadreId);
-    const asset = assets.find(a => a.id === assetId);
+    const asset = assets.find((a) => a.id === assetId);
     if (!asset) {
       throw new Error(`Bien de uso no encontrado: ${assetId}`);
     }
@@ -199,8 +220,8 @@ export class SupabaseDomFixedAssetRepository implements IFixedAssetRepository {
         instalaciones: { exp: '5.1.04.06', acc: '1.2.02.06' },
       };
       const mapping = codeMap[asset.category] || codeMap.tecnologia;
-      const expAcc = accounts.find(a => a.code === mapping.exp);
-      const accAcc = accounts.find(a => a.code === mapping.acc);
+      const expAcc = accounts.find((a) => a.code === mapping.exp);
+      const accAcc = accounts.find((a) => a.code === mapping.acc);
       if (!expAcc || !accAcc) {
         throw new Error('Faltan cuentas de amortización en el plan contable.');
       }
@@ -215,8 +236,8 @@ export class SupabaseDomFixedAssetRepository implements IFixedAssetRepository {
       referenceId: `AMORT-${assetId}-${Date.now()}`,
       lines: [
         { personaPadreId, accountId: expenseAccountId, debit: amount, credit: 0, memo: `Amortización ${asset.name}` },
-        { personaPadreId, accountId: accumulatedAccountId, debit: 0, credit: amount, memo: `Amortización acumulada ${asset.name}` }
-      ]
+        { personaPadreId, accountId: accumulatedAccountId, debit: 0, credit: amount, memo: `Amortización acumulada ${asset.name}` },
+      ],
     });
 
     if (res.success) {

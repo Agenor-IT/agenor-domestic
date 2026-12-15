@@ -6,6 +6,7 @@ import {
 import { PeriodFilterState, formatMonthLabel, resolveMatrixMonths } from '../../../domain/shared/PeriodFilter';
 import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
+import { FormattedNumberInput } from '../FormattedNumberInput';
 import { SiteDetailsAccordion, formatArs, formatPercent, formatUsd } from './SitePrimitives';
 
 interface PresupuestoViewProps {
@@ -13,6 +14,7 @@ interface PresupuestoViewProps {
   periodFilter: PeriodFilterState;
   onApplyPeriod: (next: PeriodFilterState) => void;
   onOpenBudgetEditor: () => void;
+  onSaveUsdRate?: (rate: number) => Promise<void>;
 }
 
 export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
@@ -20,8 +22,12 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
   periodFilter,
   onApplyPeriod,
   onOpenBudgetEditor,
+  onSaveUsdRate,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [editingRate, setEditingRate] = useState(false);
+  const [rateDraft, setRateDraft] = useState(dataset.usdExchangeRate ?? 1550);
+  const [savingRate, setSavingRate] = useState(false);
   const currentYear = Number(argentinaDate().slice(0, 4));
   const startYm = `${currentYear}-01`;
   const matrixMonths = useMemo(() => resolveMatrixMonths(periodFilter, startYm, 12), [periodFilter, startYm]);
@@ -100,9 +106,57 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
     <div className="site-budget-layout space-y-6 rounded-2xl p-1">
       <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
-            Tipo de cambio · {formatArs(comparison.rate)} por USD
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
+              Tipo de cambio · {formatArs(comparison.rate)} por USD
+            </p>
+            {onSaveUsdRate && !editingRate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRateDraft(comparison.rate);
+                  setEditingRate(true);
+                }}
+                className="text-[11px] font-medium text-[var(--muted)] underline hover:text-[var(--text)]"
+              >
+                Cambiar
+              </button>
+            )}
+          </div>
+          {onSaveUsdRate && editingRate && (
+            <div className="mt-1.5 flex items-center gap-2">
+              <div className="w-32">
+                <FormattedNumberInput
+                  value={rateDraft}
+                  onChange={setRateDraft}
+                  className="h-7 w-full rounded-md border border-[var(--line)] bg-[var(--bg)] px-2 text-xs font-semibold text-[var(--text)]"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={savingRate || rateDraft <= 0}
+                onClick={async () => {
+                  setSavingRate(true);
+                  try {
+                    await onSaveUsdRate(rateDraft);
+                    setEditingRate(false);
+                  } finally {
+                    setSavingRate(false);
+                  }
+                }}
+                className="rounded-md bg-[#283b55] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#314663]"
+              >
+                {savingRate ? '…' : 'Guardar'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingRate(false)}
+                className="text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
           <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
             Presupuesto mensual
           </h1>

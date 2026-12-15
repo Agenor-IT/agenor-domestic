@@ -4,10 +4,7 @@ import { useDomesticVoice } from './presentation/hooks/useDomesticVoice';
 import { BottomNav } from './presentation/components/BottomNav';
 import { ReceiptDraft, receiptTransactionFields } from './domain/receipts/ReceiptDraft';
 import { confirmDomesticAction, DomesticConfirmation } from './presentation/components/DomesticConfirmation';
-import { PageHeader } from './presentation/components/PageHeader';
-import { MainDashboardKPIs } from './presentation/components/MainDashboardKPIs';
 import { SupabaseDomMonthlyCashRepository } from './infrastructure/SupabaseDomMonthlyCashRepository';
-import { SupabaseDomConsumptionRepository } from './infrastructure/SupabaseDomConsumptionRepository';
 import { supabase } from './infrastructure/supabaseClient';
 import type { AdjustmentData } from './presentation/components/AdjustmentModal';
 import type { TransactionSubmitData } from './presentation/components/TransactionModal';
@@ -16,31 +13,20 @@ import { QuickTransferModal, QuickTransferData } from './presentation/components
 import { QuickUsdModal, QuickUsdData } from './presentation/components/QuickUsdModal';
 import type { CardCashPlan } from './domain/cashflow/MonthlyCashPlan';
 
-// Lazy-loaded secondary panels and heavy modals
+// Lazy-loaded views and heavy modals
 const ResumenView = React.lazy(() => import('./presentation/components/site/ResumenView').then(m => ({ default: m.ResumenView })));
 const FlujoView = React.lazy(() => import('./presentation/components/site/FlujoView').then(m => ({ default: m.FlujoView })));
 const HistoricoView = React.lazy(() => import('./presentation/components/site/HistoricoView').then(m => ({ default: m.HistoricoView })));
 const PresupuestoView = React.lazy(() => import('./presentation/components/site/PresupuestoView').then(m => ({ default: m.PresupuestoView })));
 const PresupuestoVsHistoricoView = React.lazy(() => import('./presentation/components/site/PresupuestoVsHistoricoView').then(m => ({ default: m.PresupuestoVsHistoricoView })));
 const DiarioView = React.lazy(() => import('./presentation/components/site/DiarioView').then(m => ({ default: m.DiarioView })));
-const DebtsPage = React.lazy(() => import('../deudas/presentation/DebtsPage').then(m => ({ default: m.DebtsPage })));
-const CreditorsPage = React.lazy(() => import('../acreedores/presentation/CreditorsPage').then(m => ({ default: m.CreditorsPage })));
+const BienesYDeudasView = React.lazy(() => import('./presentation/components/site/BienesYDeudasView').then(m => ({ default: m.BienesYDeudasView })));
 const MonthlyCashPanel = React.lazy(() => import('./presentation/components/MonthlyCashPanel').then(m => ({ default: m.MonthlyCashPanel })));
-const ProductsConsumptionPanel = React.lazy(() => import('./presentation/components/ProductsConsumptionPanel').then(m => ({ default: m.ProductsConsumptionPanel })));
-const FixedAssetsPanel = React.lazy(() => import('./presentation/components/FixedAssetsPanel').then(m => ({ default: m.FixedAssetsPanel })));
-const InventoryPanel = React.lazy(() => import('./presentation/components/InventoryPanel').then(m => ({ default: m.InventoryPanel })));
-const ParametersPanel = React.lazy(() => import('./presentation/components/ParametersPanel').then(m => ({ default: m.ParametersPanel })));
 const ExpensesPanel = React.lazy(() => import('./presentation/components/ExpensesPanel').then(m => ({ default: m.ExpensesPanel })));
 const VenturesPanel = React.lazy(() => import('./presentation/components/VenturesPanel').then(m => ({ default: m.VenturesPanel })));
-const FinancialChart = React.lazy(() => import('./presentation/components/FinancialChart').then(m => ({ default: m.FinancialChart })));
-const ActualTrackingPanel = React.lazy(() => import('./presentation/components/ActualTrackingPanel').then(m => ({ default: m.ActualTrackingPanel })));
-const RecpamInflationSection = React.lazy(() => import('./presentation/components/RecpamInflationSection').then(m => ({ default: m.RecpamInflationSection })));
-const FiscalYearsSection = React.lazy(() => import('./presentation/components/FiscalYearsSection').then(m => ({ default: m.FiscalYearsSection })));
 const OverduesPanel = React.lazy(() => import('./presentation/components/OverduesPanel').then(m => ({ default: m.OverduesPanel })));
-const TransactionsPanel = React.lazy(() => import('./presentation/components/TransactionsPanel').then(m => ({ default: m.TransactionsPanel })));
 const TransactionModal = React.lazy(() => import('./presentation/components/TransactionModal').then(m => ({ default: m.TransactionModal })));
 const AdjustmentModal = React.lazy(() => import('./presentation/components/AdjustmentModal').then(m => ({ default: m.AdjustmentModal })));
-const RxTRevaluationModal = React.lazy(() => import('./presentation/components/RxTRevaluationModal').then(m => ({ default: m.RxTRevaluationModal })));
 const ReceiptCaptureModal = React.lazy(() => import('./presentation/components/ReceiptCaptureModal').then(m => ({ default: m.ReceiptCaptureModal })));
 const DomesticVoicePanel = React.lazy(() => import('./presentation/components/DomesticVoicePanel').then(m => ({ default: m.DomesticVoicePanel })));
 
@@ -56,23 +42,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDomesticVentures } from './presentation/hooks/useDomesticVentures';
 import { SupabaseDomExpenseRepository } from './infrastructure/SupabaseDomExpenseRepository';
 import { DomExpenseDTO } from './domain/expenses/DomExpense';
-import { FlowNode } from './domain/cashflow/CashFlowProjectionService';
-
-import {
-  Wallet,
-  Receipt,
-  Building2,
-  BookOpen,
-  SlidersHorizontal,
-  PlusCircle,
-  Camera,
-  TrendingUp,
-  ArrowRightLeft,
-  DollarSign
-} from 'lucide-react';
-
-import { ProjectCashFlowUseCase } from './application/ProjectCashFlowUseCase';
-import { PaymentMethodType, CustomPaymentMethod } from './domain/shared/PaymentMethod';
+import { CustomPaymentMethod } from './domain/shared/PaymentMethod';
 import { SupabaseDomTransactionRepository } from './infrastructure/SupabaseDomTransactionRepository';
 import { SupabaseDomAccountingRepository } from './infrastructure/SupabaseDomAccountingRepository';
 import { SupabaseDomFixedAssetRepository } from './infrastructure/SupabaseDomFixedAssetRepository';
@@ -84,44 +54,33 @@ import { useDomesticAccess } from './presentation/auth/DomesticAuthGate';
 import { DomAccountDTO } from './domain/repositories/IAccountingRepository';
 import { Money } from './domain/shared/Money';
 import { argentinaDate } from './domain/shared/argentinaDate';
-import { INITIAL_MONTHS } from './domain/shared/initialSeedData';
 
 export const App: React.FC = () => {
   const { email, personaPadreId, signOut } = useDomesticAccess();
   const { darkMode, toggleDarkMode } = useDarkMode();
   const [currentTab, setCurrentTab] = useState<string>('resumen');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterState>(() => createDefaultPeriodFilter());
-  const [plannerView, setPlannerView] = useState<'tarjetas' | 'vencimientos' | 'presupuesto'>('tarjetas');
-  const [assetsView, setAssetsView] = useState<'bienes_uso' | 'consumo'>('bienes_uso');
-  const [accountingView, setAccountingView] = useState<'balance' | 'cierre_rt6' | 'parametros'>('balance');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   const handleTabChange = (tab: string) => {
     if (tab === 'resumen' || tab === 'dashboard' || tab === 'home') {
       setCurrentTab('resumen');
     } else if (tab === 'transacciones' || tab === 'billetera') {
-      setCurrentTab('billetera');
-          } else if (tab === 'planificador' || tab === 'tarjetas') {
+      setCurrentTab('diario/egresos');
+    } else if (tab === 'planificador' || tab === 'tarjetas' || tab === 'atrasos' || tab === 'vencimientos') {
       setCurrentTab('planificador');
-      setPlannerView('tarjetas');
-    } else if (tab === 'atrasos' || tab === 'vencimientos') {
-      setCurrentTab('planificador');
-      setPlannerView('vencimientos');
     } else if (tab === 'presupuesto-editor' || tab === 'egresos' || tab === 'fuentes_ingresos') {
-      setCurrentTab('planificador');
-      setPlannerView('presupuesto');
-    } else if (tab === 'patrimonio' || tab === 'bienes_uso') {
-      setCurrentTab('patrimonio');
-      setAssetsView('bienes_uso');
-    } else if (tab === 'bienes_cambio' || tab === 'productos_consumo') {
-      setCurrentTab('patrimonio');
-      setAssetsView('consumo');
-    } else if (tab === 'contable' || tab === 'seguimiento') {
-      setCurrentTab('contable');
-      setAccountingView('balance');
-    } else if (tab === 'parametros') {
-      setCurrentTab('contable');
-      setAccountingView('parametros');
+      setCurrentTab('presupuesto-editor');
+    } else if (
+      tab === 'bienes-deudas' ||
+      tab === 'deudas' ||
+      tab === 'acreedores' ||
+      tab === 'patrimonio' ||
+      tab === 'bienes_uso' ||
+      tab === 'bienes_cambio' ||
+      tab === 'productos_consumo'
+    ) {
+      setCurrentTab('bienes-deudas');
     } else {
       setCurrentTab(tab);
     }
@@ -132,19 +91,14 @@ export const App: React.FC = () => {
     sections: NAVIGATION_ITEMS.map(({ id, label }) => ({ id, label })),
     onNavigate: tab => { setMobileMenuOpen(false); handleTabChange(tab); }
   });
-  const [openingBalance, setOpeningBalance] = useState<number>(0);
-  const [selectedMethods, setSelectedMethods] = useState<Record<string, PaymentMethodType>>({});
   const [isAdjustmentModalOpen, setIsAdjustmentModalOpen] = useState<boolean>(false);
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState<boolean>(false);
   const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
   const [isUsdModalOpen, setIsUsdModalOpen] = useState<boolean>(false);
-  const [isRxTModalOpen, setIsRxTModalOpen] = useState<boolean>(false);
   const queryClient = useQueryClient();
   const receiptInput = useRef<HTMLInputElement>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptDraft, setReceiptDraft] = useState<ReceiptDraft | null>(null);
-  const [newPurchase, setNewPurchase] = useState(false);
-  const purchaseDefaults = useMemo<Partial<TransactionSubmitData> | undefined>(() => newPurchase ? { operationType: 'compra', direction: 'expense' } : undefined, [newPurchase]);
   const receiptFields = useMemo(() => receiptDraft ? receiptTransactionFields(receiptDraft) : undefined, [receiptDraft]);
   const openReceiptCamera = () => receiptInput.current?.click();
   const [dbAccounts, setDbAccounts] = useState<DomAccountDTO[]>([]);
@@ -176,7 +130,6 @@ export const App: React.FC = () => {
   const [adjustments, setAdjustments] = useState<Record<string, number>>({});
 
   const transactionRepo = useMemo(() => new SupabaseDomTransactionRepository(), []);
-  const consumptionRepo = useMemo(() => new SupabaseDomConsumptionRepository(), []);
   const monthlyCashRepo = useMemo(() => new SupabaseDomMonthlyCashRepository(), []);
   const accountingRepo = useMemo(() => new SupabaseDomAccountingRepository(), []);
   const expenseRepo = useMemo(() => new SupabaseDomExpenseRepository(), []);
@@ -316,51 +269,10 @@ export const App: React.FC = () => {
     reloadTransactions();
   }, [transactionRepo, personaPadreId]);
 
-  const projectionMonths = INITIAL_MONTHS;
-  const dynamicSections = useMemo<FlowNode[]>(() => {
-    const valueByMonth = (item: { monthlyProjections?: Record<string, number>; baseMonthlyAmount: number }) =>
-      projectionMonths.map(month => item.monthlyProjections?.[month] ?? item.baseMonthlyAmount);
-    return [
-      { id: 'flow-opening', label: 'Saldo inicial del escenario', flowType: 'initialBalance' },
-      { id: 'income-section', label: 'Ingresos presupuestados', flowType: 'group',
-        children: dbVentures.filter(item => item.status === 'activo').map<FlowNode>(item => ({
-          id: `venture-${item.id}`, label: `${item.clientName} · ${item.projectName}`,
-          flowType: 'income', origin: valueByMonth(item), defaultMethod: item.defaultPaymentMethod
-        })) },
-      { id: 'expense-section', label: 'Egresos presupuestados', flowType: 'group',
-        children: dbExpenses.filter(item => item.status === 'activo').map<FlowNode>(item => ({
-          id: `expense-${item.id}`, label: `${item.supplierName} · ${item.concept}`,
-          flowType: 'expense', origin: valueByMonth(item), defaultMethod: item.defaultPaymentMethod
-        })) },
-      { id: 'flow-net', label: 'Flujo neto proyectado', flowType: 'net' },
-      { id: 'flow-extra', label: 'Ingreso adicional necesario', flowType: 'extraNeeded' },
-      { id: 'flow-final', label: 'Saldo final proyectado', flowType: 'finalBalance' }
-    ];
-  }, [dbVentures, dbExpenses, projectionMonths]);
-
-  const useCase = useMemo(() => new ProjectCashFlowUseCase(), []);
-
-  const { nodes, projection } = useMemo(() => {
-    return useCase.execute({
-      nodes: dynamicSections,
-      selectedMethods,
-      openingBalance,
-      periodCount: projectionMonths.length
-    });
-  }, [useCase, dynamicSections, selectedMethods, openingBalance, projectionMonths]);
-
-  const handleMethodChange = (nodeId: string, method: PaymentMethodType) => {
-    setSelectedMethods(prev => ({
-      ...prev,
-      [nodeId]: method
-    }));
-  };
-
   const [modalInitialData, setModalInitialData] = useState<Partial<TransactionSubmitData> | undefined>(undefined);
 
   const handleOpenNewTransactionModal = (forcedDirection?: 'income' | 'expense' | React.MouseEvent) => {
     const direction = (forcedDirection === 'income' || forcedDirection === 'expense') ? forcedDirection : undefined;
-    setNewPurchase(direction === 'expense');
     setReceiptDraft(null);
     setEditingTransaction(null);
     setModalInitialData(direction ? {
@@ -373,7 +285,6 @@ export const App: React.FC = () => {
   };
 
   const handleOpenViewTransactionModal = (tx: TransactionItem) => {
-    setNewPurchase(false);
     setReceiptDraft(null);
     setEditingTransaction(tx);
     setTransactionModalMode('ver');
@@ -381,7 +292,6 @@ export const App: React.FC = () => {
   };
 
   const handleOpenEditTransactionModal = (tx: TransactionItem) => {
-    setNewPurchase(false);
     setReceiptDraft(null);
     setEditingTransaction(tx);
     setTransactionModalMode('editar');
@@ -701,7 +611,6 @@ export const App: React.FC = () => {
   };
 
   const handleQuickPayCard = (_plan: CardCashPlan, cardName: string, pendingAmount: number) => {
-    setNewPurchase(false);
     setReceiptDraft(null);
     setEditingTransaction(null);
     setModalInitialData({
@@ -722,7 +631,6 @@ export const App: React.FC = () => {
     const matched =
       expenseAccounts.find(a => words.some(w => a.name.toLowerCase().includes(w))) ||
       expenseAccounts[0];
-    setNewPurchase(true);
     setReceiptDraft(null);
     setEditingTransaction(null);
     setModalInitialData({
@@ -807,14 +715,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const accountBalance = (code: string) => dbAccounts.find(account => account.code === code)?.currentBalance || 0;
   const verifiedAccountBalance = (code: string) => dbAccounts.find(account => account.code === code)?.currentBalance;
-  const accountsReceivable = Money.fromAmount(accountBalance('1.1.03.01'));
-  const accountsPayable = Money.fromAmount(dbAccounts
-    .filter(account => account.code.startsWith('2.1.01.') && account.code !== '2.1.01.04')
-    .reduce((sum, account) => sum + account.currentBalance, 0));
-  const cashAvailable = Money.fromAmount(accountBalance('1.1.01.01'));
-  const bankAvailable = Money.fromAmount(accountBalance('1.1.02.01') + accountBalance('1.1.02.02'));
   const cardDebtBalance = verifiedAccountBalance('2.1.01.04');
   const cardDebt = cardDebtBalance == null ? null : Money.fromAmount(cardDebtBalance);
 
@@ -851,6 +752,16 @@ export const App: React.FC = () => {
         />
 
         <main id="main-content" className="flex-1 min-w-0 w-full px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-5 lg:px-6 lg:pt-6 lg:pb-8 xl:px-8 2xl:px-10">
+          {accountsError && (
+            <p role="alert" className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+              {accountsError}
+            </p>
+          )}
+          {transactionError && (
+            <p role="alert" className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+              {transactionError}
+            </p>
+          )}
           <Suspense fallback={<PanelSkeleton />}>
           {currentTab === 'resumen' && (
             <ResumenView
@@ -884,6 +795,7 @@ export const App: React.FC = () => {
               periodFilter={periodFilter}
               onApplyPeriod={setPeriodFilter}
               onOpenBudgetEditor={() => handleTabChange('presupuesto-editor')}
+              onSaveUsdRate={saveUsdExchangeRate}
             />
           )}
           {currentTab === 'presupuesto-vs-historico' && (
@@ -891,6 +803,21 @@ export const App: React.FC = () => {
               dataset={siteDataset}
               periodFilter={periodFilter}
               onApplyPeriod={setPeriodFilter}
+            />
+          )}
+          {currentTab === 'bienes-deudas' && (
+            <BienesYDeudasView
+              personaPadreId={personaPadreId}
+              accounts={dbAccounts}
+              fixedAssets={fixedAssetsQuery.data ?? []}
+              debts={debtsQuery.data ?? []}
+              creditors={creditorsQuery.data ?? []}
+              cardDebt={cardDebtBalance ?? 0}
+              fixedAssetRepo={fixedAssetRepo}
+              debtRepo={debtRepo}
+              creditorRepo={creditorRepo}
+              accountingRepo={accountingRepo}
+              onDataChanged={invalidateAllDomesticQueries}
             />
           )}
           {currentTab.startsWith('diario/') && (
@@ -908,300 +835,46 @@ export const App: React.FC = () => {
               onDeleteTransaction={handleDeleteTransaction}
             />
           )}
-          {currentTab === 'deudas' && <DebtsPage key={personaPadreId} personaPadreId={personaPadreId} />}
-          {currentTab === 'acreedores' && <CreditorsPage key={personaPadreId} tenant={personaPadreId} />}
 
-          {/* 1. MÓDULO BILLETERA & DIARIO (SALDOS + MOVIMIENTOS INTEGRADOS) */}
-          {(currentTab === 'billetera' || currentTab === 'transacciones') && (
+          {currentTab === 'planificador' && (
             <div className="space-y-6">
-              <PageHeader
-                title="Billetera & Diario Operativo"
-                subtitle="Registro contable automático, tesorería y comprobantes"
-                icon={Wallet}
-                iconBgColor="bg-[#0088FF]"
-                actionContainerClassName="flex"
-                action={
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button type="button" onClick={openReceiptCamera} className="flex items-center gap-2 rounded-xl bg-[#0088FF] px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-600 transition-colors">
-                      <Camera className="h-4 w-4" /> Fotografiar comprobante
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsTransferModalOpen(true)}
-                      className="flex items-center gap-2 bg-gray-100 dark:bg-[#1E293B] hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-100 text-xs md:text-sm font-bold px-3.5 py-2.5 rounded-xl transition-colors"
-                    >
-                      <ArrowRightLeft className="w-4 h-4 shrink-0" />
-                      <span>Transferir</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsUsdModalOpen(true)}
-                      className="flex items-center gap-2 bg-gray-100 dark:bg-[#1E293B] hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-100 text-xs md:text-sm font-bold px-3.5 py-2.5 rounded-xl transition-colors"
-                    >
-                      <DollarSign className="w-4 h-4 shrink-0" />
-                      <span>USD</span>
-                    </button>
-                    <button
-                      onClick={handleOpenNewTransactionModal}
-                      className="flex items-center gap-2 bg-[#0088FF] hover:bg-blue-600 text-white text-xs md:text-sm font-bold px-4 py-2.5 rounded-xl shadow-md shadow-blue-500/20 transition-all cursor-pointer transform hover:-translate-y-0.5 active:translate-y-0"
-                    >
-                      <PlusCircle className="w-4 h-4 shrink-0" />
-                      <span>Nuevo Movimiento</span>
-                    </button>
-                    <button
-                      onClick={() => setIsAdjustmentModalOpen(true)}
-                      className="flex items-center gap-2 bg-[#00A86B] hover:bg-[#008f5b] text-white text-xs md:text-sm font-bold px-4 py-2.5 rounded-xl shadow-md shadow-emerald-500/20 transition-all cursor-pointer transform hover:-translate-y-0.5 active:translate-y-0"
-                    >
-                      <SlidersHorizontal className="w-4 h-4 shrink-0" />
-                      <span>Nuevo Ajuste</span>
-                    </button>
-                  </div>
-                }
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('flujo')}
+                  className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+                >
+                  ← Volver a Flujo de caja
+                </button>
+              </div>
+              <MonthlyCashPanel
+                personaPadreId={personaPadreId}
+                repository={monthlyCashRepo}
+                cardDebt={accountsLoading || accountsError ? null : cardDebt}
+                onTransactions={() => handleTabChange('diario/tarjetas')}
+                onQuickPayCard={handleQuickPayCard}
+                onSnapshotChange={invalidateAllDomesticQueries}
               />
-
-              {transactionError && (
-                <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-700 dark:text-red-300">
-                  {transactionError}
-                </p>
-              )}
-
-              {/* Saldos de Tesorería */}
-              {accountsLoading ? (
-                <p role="status" className="text-sm text-gray-500">Cargando saldos contables…</p>
-              ) : accountsError || dbAccounts.length === 0 ? (
-                <p role="alert" className="rounded-xl border border-amber-500 p-4 text-sm text-amber-700 dark:text-amber-300">
-                  {accountsError || 'No hay plan de cuentas para mostrar saldos.'}
-                </p>
-              ) : (
-                <MainDashboardKPIs
-                  accountsReceivable={accountsReceivable}
-                  accountsPayable={accountsPayable}
-                  cashAvailable={cashAvailable}
-                  bankAvailable={bankAvailable}
-                  cardDebt={cardDebt}
-                />
-              )}
-
-              {/* Movimientos & Asientos */}
-              <TransactionsPanel
-                transactions={transactions}
-                onEditTransaction={handleOpenEditTransactionModal}
-                onDeleteTransaction={handleDeleteTransaction}
-                paymentMethods={paymentMethods}
-              />
+              <OverduesPanel transactions={transactions} />
             </div>
           )}
 
-          {/* 2. MÓDULO PLANIFICADOR & TARJETAS */}
-          {(currentTab === 'planificador' || currentTab === 'egresos' || currentTab === 'fuentes_ingresos' || currentTab === 'escenario' || currentTab === 'atrasos') && (
-            <div>
-              <PageHeader
-                title="Planificador & Tarjetas"
-                subtitle="Cuotas, vencimientos mensuales y estructura presupuestaria"
-                icon={Receipt}
-                iconBgColor="bg-[#F59E0B]"
+          {currentTab === 'presupuesto-editor' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('presupuesto')}
+                  className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+                >
+                  ← Volver a Presupuesto
+                </button>
+              </div>
+              <ExpensesPanel
+                onExpensesChange={invalidateAllDomesticQueries}
+                onQuickPayExpense={handleQuickPayExpense}
               />
-
-              <div className="mb-5 inline-flex rounded-2xl bg-gray-200/80 p-1.5 dark:bg-[#1E293B]">
-                <button
-                  type="button"
-                  onClick={() => setPlannerView('tarjetas')}
-                  aria-pressed={plannerView === 'tarjetas'}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${plannerView === 'tarjetas' ? 'bg-[#F59E0B] text-white shadow-sm' : 'text-gray-700 hover:bg-white/50 dark:text-gray-300 dark:hover:bg-gray-800'}`}
-                >
-                  Tarjetas & Cuotas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPlannerView('vencimientos')}
-                  aria-pressed={plannerView === 'vencimientos'}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${plannerView === 'vencimientos' ? 'bg-[#F59E0B] text-white shadow-sm' : 'text-gray-700 hover:bg-white/50 dark:text-gray-300 dark:hover:bg-gray-800'}`}
-                >
-                  Vencimientos & Atrasos
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPlannerView('presupuesto')}
-                  aria-pressed={plannerView === 'presupuesto'}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${plannerView === 'presupuesto' ? 'bg-[#F59E0B] text-white shadow-sm' : 'text-gray-700 hover:bg-white/50 dark:text-gray-300 dark:hover:bg-gray-800'}`}
-                >
-                  Estructura Presupuestaria
-                </button>
-              </div>
-
-              {plannerView === 'tarjetas' && (
-                <MonthlyCashPanel
-                  personaPadreId={personaPadreId}
-                  repository={monthlyCashRepo}
-                  cardDebt={accountsLoading || accountsError ? null : cardDebt}
-                  onTransactions={() => handleTabChange('transacciones')}
-                  onQuickPayCard={handleQuickPayCard}
-                  onSnapshotChange={invalidateAllDomesticQueries}
-                />
-              )}
-
-              {plannerView === 'vencimientos' && (
-                <div className="space-y-6">
-                  <OverduesPanel transactions={transactions} />
-                </div>
-              )}
-
-              {plannerView === 'presupuesto' && (
-                <div className="space-y-8">
-                  <ExpensesPanel
-                    onExpensesChange={invalidateAllDomesticQueries}
-                    onQuickPayExpense={handleQuickPayExpense}
-                  />
-                  <VenturesPanel key={personaPadreId} />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 3. MÓDULO PATRIMONIO & BIENES */}
-          {(currentTab === 'patrimonio' || currentTab === 'bienes_uso' || currentTab === 'bienes_cambio' || currentTab === 'productos_consumo') && (
-            <div>
-              <PageHeader
-                title="Patrimonio & Bienes"
-                subtitle="Bienes de uso, amortizaciones RT 54 y gestión de consumo"
-                icon={Building2}
-                iconBgColor="bg-[#8B5CF6]"
-              />
-
-              <div className="mb-5 inline-flex rounded-2xl bg-gray-200/80 p-1.5 dark:bg-[#1E293B]">
-                <button
-                  type="button"
-                  onClick={() => setAssetsView('bienes_uso')}
-                  aria-pressed={assetsView === 'bienes_uso'}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${assetsView === 'bienes_uso' ? 'bg-[#8B5CF6] text-white shadow-sm' : 'text-gray-700 hover:bg-white/50 dark:text-gray-300 dark:hover:bg-gray-800'}`}
-                >
-                  Bienes de Uso (RT 54)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAssetsView('consumo')}
-                  aria-pressed={assetsView === 'consumo'}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${assetsView === 'consumo' ? 'bg-[#8B5CF6] text-white shadow-sm' : 'text-gray-700 hover:bg-white/50 dark:text-gray-300 dark:hover:bg-gray-800'}`}
-                >
-                  Productos & Consumo
-                </button>
-              </div>
-
-              {assetsView === 'bienes_uso' ? (
-                <FixedAssetsPanel />
-              ) : (
-                <div className="space-y-6">
-                  <ProductsConsumptionPanel
-                    personaPadreId={personaPadreId}
-                    repository={consumptionRepo}
-                    onPhoto={openReceiptCamera}
-                    onNewPurchase={() => { handleOpenNewTransactionModal(); setNewPurchase(true); }}
-                    onOpenTransaction={id => {
-                      const transaction = transactions.find(item => item.id === id);
-                      if (!transaction) { setTransactionError('Actualizá Transacciones para abrir ese comprobante.'); handleTabChange('transacciones'); return; }
-                      setReceiptDraft(null); setNewPurchase(false); setEditingTransaction(transaction);
-                      setTransactionModalMode('ver'); setIsTransactionModalOpen(true);
-                    }}
-                  />
-                  <InventoryPanel />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 4. MÓDULO TABLERO CONTABLE RT 6 */}
-          {(currentTab === 'contable' || currentTab === 'seguimiento' || currentTab === 'parametros') && (
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <PageHeader
-                  title="Tablero Contable RT 6"
-                  subtitle="Estados contables, ajuste por inflación (RECPAM) y tenencia (RxT)"
-                  icon={BookOpen}
-                  iconBgColor="bg-[#059669]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setIsRxTModalOpen(true)}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#059669] px-4 py-2 text-xs font-bold text-white hover:bg-[#047857] shadow-md shadow-emerald-500/20"
-                >
-                  <TrendingUp className="h-4 w-4" aria-hidden="true" />
-                  Revaluar activos (RxT)
-                </button>
-              </div>
-
-              <div className="mb-5 inline-flex rounded-2xl bg-gray-200/80 p-1.5 dark:bg-[#1E293B]">
-                <button
-                  type="button"
-                  onClick={() => setAccountingView('balance')}
-                  aria-pressed={accountingView === 'balance'}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${accountingView === 'balance' ? 'bg-[#059669] text-white shadow-sm' : 'text-gray-700 hover:bg-white/50 dark:text-gray-300 dark:hover:bg-gray-800'}`}
-                >
-                  Balance & Resultados
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAccountingView('cierre_rt6')}
-                  aria-pressed={accountingView === 'cierre_rt6'}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${accountingView === 'cierre_rt6' ? 'bg-[#059669] text-white shadow-sm' : 'text-gray-700 hover:bg-white/50 dark:text-gray-300 dark:hover:bg-gray-800'}`}
-                >
-                  Ajuste RT 6 & Cierre
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAccountingView('parametros')}
-                  aria-pressed={accountingView === 'parametros'}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${accountingView === 'parametros' ? 'bg-[#059669] text-white shadow-sm' : 'text-gray-700 hover:bg-white/50 dark:text-gray-300 dark:hover:bg-gray-800'}`}
-                >
-                  Parámetros & IPC
-                </button>
-              </div>
-
-              {accountingView === 'balance' && (
-                <div className="space-y-6">
-                  {venturesQuery.isError ? (
-                    <div role="alert" className="rounded-xl border border-amber-500 p-4 text-sm">
-                      No se pudieron cargar las fuentes de ingresos.
-                      <button type="button" className="ml-2 font-semibold underline" disabled={venturesQuery.isFetching}
-                        onClick={() => void venturesQuery.refetch()}>Reintentar</button>
-                    </div>
-                  ) : budgetExpenses.isError ? (
-                    <div role="alert" className="rounded-xl border border-amber-500 p-4 text-sm">No se pudo cargar el presupuesto. La proyección no está disponible.</div>
-                  ) : venturesQuery.isPending || budgetExpenses.isPending ? (
-                    <p role="status">Cargando presupuesto…</p>
-                  ) : (
-                    <FinancialChart
-                      months={projectionMonths}
-                      income={projection.income}
-                      expense={projection.expense}
-                      net={projection.net}
-                    />
-                  )}
-                  <ActualTrackingPanel
-                    adjustments={adjustments}
-                    nodes={nodes}
-                    months={projectionMonths}
-                    selectedMethods={selectedMethods}
-                    onMethodChange={handleMethodChange}
-                    openingBalance={openingBalance}
-                    onOpeningBalanceChange={setOpeningBalance}
-                  />
-                </div>
-              )}
-
-              {accountingView === 'cierre_rt6' && (
-                <div className="space-y-6">
-                  <RecpamInflationSection />
-                  <FiscalYearsSection />
-                </div>
-              )}
-
-              {accountingView === 'parametros' && (
-                <ParametersPanel
-                  paymentMethods={paymentMethods}
-                  usdExchangeRate={usdExchangeRate}
-                  onSaveUsdRate={saveUsdExchangeRate}
-                />
-              )}
+              <VenturesPanel key={personaPadreId} />
             </div>
           )}
           </Suspense>
@@ -1213,7 +886,7 @@ export const App: React.FC = () => {
         {receiptFile && <ReceiptCaptureModal file={receiptFile} onClose={() => setReceiptFile(null)} onRetake={openReceiptCamera}
           onDraft={draft => {
             setReceiptDraft(draft); setReceiptFile(null); setEditingTransaction(null);
-            setTransactionModalMode('nuevo'); setIsTransactionModalOpen(true); handleTabChange('transacciones');
+            setTransactionModalMode('nuevo'); setIsTransactionModalOpen(true); handleTabChange('diario/egresos');
           }} />}
         {isTransactionModalOpen && (
           <TransactionModal
@@ -1225,7 +898,7 @@ export const App: React.FC = () => {
             accounts={dbAccounts}
             transactions={transactions}
             cards={cashSnapshotQuery.data?.cards ?? []}
-            initialData={receiptFields ?? (editingTransaction ? (editingTransaction as Partial<TransactionSubmitData>) : (modalInitialData ?? purchaseDefaults))}
+            initialData={receiptFields ?? (editingTransaction ? (editingTransaction as Partial<TransactionSubmitData>) : modalInitialData)}
             receiptDraft={receiptDraft ?? undefined}
           />
         )}
@@ -1259,17 +932,6 @@ export const App: React.FC = () => {
               receivables: verifiedAccountBalance('1.1.03.01'),
               payables: verifiedAccountBalance('2.1.01.01'),
               card_installments: verifiedAccountBalance('2.1.01.04')
-            }}
-          />
-        )}
-        {isRxTModalOpen && (
-          <RxTRevaluationModal
-            isOpen={isRxTModalOpen}
-            onClose={() => setIsRxTModalOpen(false)}
-            accounts={dbAccounts}
-            onSuccess={() => {
-              setIsRxTModalOpen(false);
-              invalidateAllDomesticQueries();
             }}
           />
         )}

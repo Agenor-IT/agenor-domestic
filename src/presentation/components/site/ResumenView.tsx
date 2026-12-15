@@ -287,10 +287,10 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             <h2 className="text-base font-semibold text-[var(--text)]">Deudas</h2>
             <button
               type="button"
-              onClick={() => onNavigate('deudas')}
+              onClick={() => onNavigate('bienes-deudas')}
               className="text-xs font-medium text-[var(--navy)] hover:underline"
             >
-              Gestionar deudas
+              Gestionar bienes y deudas
             </button>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -407,7 +407,16 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
       {/* Patrimonio y liquidez + Acreedores */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="site-card p-4 space-y-3">
-          <h2 className="text-base font-semibold text-[var(--text)]">Patrimonio y liquidez</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-[var(--text)]">Patrimonio y liquidez</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('bienes-deudas')}
+              className="text-xs font-medium text-[var(--navy)] hover:underline"
+            >
+              Gestionar bienes
+            </button>
+          </div>
           <div className="rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3">
             <p className="text-xs text-[var(--muted)]">Patrimonio neto registrado</p>
             <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
@@ -437,10 +446,10 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             <h2 className="text-base font-semibold text-[var(--text)]">Acreedores</h2>
             <button
               type="button"
-              onClick={() => onNavigate('acreedores')}
+              onClick={() => onNavigate('bienes-deudas')}
               className="text-xs font-medium text-[var(--navy)] hover:underline"
             >
-              Ver acreedores
+              Ver en Bienes y Deudas
             </button>
           </div>
           <SiteSortableTable

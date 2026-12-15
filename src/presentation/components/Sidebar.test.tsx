@@ -30,7 +30,9 @@ describe('Pantalla completa en el menú de Domestic', () => {
   it('mantiene la navegación y la sesión accesibles si el navegador no admite el control', () => {
     const menu = renderMenu(false);
     expect(menu).not.toContain('Pantalla completa');
-    expect(menu).toContain('Billetera &amp; Diario');
+    expect(menu).toContain('Resumen');
+    expect(menu).toContain('Bienes y Deudas');
+    expect(menu).not.toContain('Contabilidad RT 6');
     expect(menu).toContain('aria-label="Cerrar sesión"');
   });
 
