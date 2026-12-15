@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeAccountBalances,
+  DomesticSiteDataset,
+  selectDiarioRows,
+  selectResumenData,
+} from './SiteAnalyticsSelectors';
+import { DomAccountDTO, DomJournalEntryDTO } from '../../domain/repositories/IAccountingRepository';
+import {
+  createDefaultPeriodFilter,
+  resolveMatrixMonths,
+} from '../../domain/shared/PeriodFilter';
+
+function makeAccount(overrides: Partial<DomAccountDTO> & Pick<DomAccountDTO, 'id' | 'code' | 'name' | 'kind' | 'nature'>): DomAccountDTO {
+  return {
+    personaPadreId: 1,
+    openingBalance: 0,
+    currentBalance: 0,
+    color: '#0088FF',
+    isArchived: false,
+    ...overrides,
+  };
+}
+
+const sampleAccounts: DomAccountDTO[] = [
+  makeAccount({ id: 9, code: '1.1.01.01', name: 'Caja Efectivo', kind: 'cash', nature: 'debit' }),
+  makeAccount({ id: 10, code: '1.1.02.01', name: 'C.A. Naranja', kind: 'bank', nature: 'debit' }),
+  makeAccount({ id: 41, code: '1.1.02.03', name: 'Dólares (USD)', kind: 'asset', nature: 'debit' }),
+  makeAccount({ id: 42, code: '1.1.04.01', name: 'Inversiones FCI', kind: 'asset', nature: 'debit' }),
+  makeAccount({ id: 13, code: '2.1.01.04', name: 'Tarjetas de Crédito', kind: 'liability', nature: 'credit' }),
+  makeAccount({ id: 15, code: '4.1.01.01', name: 'Honorarios', kind: 'income', nature: 'credit' }),
+  makeAccount({ id: 18, code: '5.1.01.02', name: 'Supermercado', kind: 'expense', nature: 'debit' }),
+];
+
+const sampleEntries: DomJournalEntryDTO[] = [
+  {
+    id: 1,
+    personaPadreId: 1,
+    entryNumber: 1,
+    entryDate: '2026-10-15',
+    description: 'Saldo inicial banco',
+    lines: [
+      { id: 1, personaPadreId: 1, accountId: 10, debit: 200000, credit: 0, memo: 'Ingreso' },
+      { id: 2, personaPadreId: 1, accountId: 15, debit: 0, credit: 200000, memo: 'Honorarios' },
+    ],
+  },
+  {
+    id: 2,
+    personaPadreId: 1,
+    entryDate: '2026-11-05',
+    entryNumber: 2,
+    description: 'Compra USD',
+    lines: [
+      { id: 3, personaPadreId: 1, accountId: 41, debit: 150000, credit: 0, memo: '[Compra USD] USD 100.00 @ $ 1500.00' },
+      { id: 4, personaPadreId: 1, accountId: 10, debit: 0, credit: 150000, memo: '[Compra USD] USD 100.00 @ $ 1500.00' },
+    ],
+  },
+  {
+    id: 3,
+    personaPadreId: 1,
+    entryDate: '2026-12-01',
+    entryNumber: 3,
+    description: 'Inversión FCI',
+    lines: [
+      { id: 5, personaPadreId: 1, accountId: 42, debit: 20000, credit: 0, memo: 'Suscripción FCI' },
+      { id: 6, personaPadreId: 1, accountId: 10, debit: 0, credit: 20000, memo: 'Suscripción FCI' },
+    ],
+  },
+  {
+    id: 4,
+    personaPadreId: 1,
+    entryDate: '2026-12-10',
+    entryNumber: 4,
+    description: 'Compra supermercado tarjeta',
+    lines: [
+      { id: 7, personaPadreId: 1, accountId: 18, debit: 12000, credit: 0, memo: 'Almacén' },
+      { id: 8, personaPadreId: 1, accountId: 13, debit: 0, credit: 12000, memo: 'Almacén' },
+    ],
+  },
+];
+
+function makeDataset(periodFilter = createDefaultPeriodFilter()): DomesticSiteDataset {
+  return {
+    accounts: sampleAccounts,
+    transactions: [],
+    journalEntries: sampleEntries,
+    ventures: [],
+    expenses: [],
+    debts: [],
+    creditors: [],
+    fixedAssets: [],
+    cashSnapshot: null,
+    periodFilter,
+    usdExchangeRate: 1500,
+  };
+}
+
+describe('SiteAnalyticsSelectors', () => {
+  it('computes debit and credit account balances using account nature (including cash/bank)', () => {
+    const balances = computeAccountBalances(sampleAccounts, sampleEntries);
+    expect(balances.get(10)).toBe(30000); // 200k - 150k - 20k
+    expect(balances.get(41)).toBe(150000);
+    expect(balances.get(42)).toBe(20000);
+    expect(balances.get(13)).toBe(12000);
+    expect(balances.get(15)).toBe(200000);
+    expect(balances.get(18)).toBe(12000);
+  });
+
+  it('accumulates credit-normal diario books positively and carries opening balance across period filters', () => {
+    const decFilter = { ...createDefaultPeriodFilter(), mode: 'mes' as const, mesFiltro: '2026-12' };
+    const bankRows = selectDiarioRows(makeDataset(decFilter), 'bancos');
+    // Oct (+200k) - Nov (-150k) = +50k opening, Dec (-20k) => +30k ending
+    expect(bankRows).toHaveLength(1);
+    expect(bankRows[0].balance).toBe(30000);
+
+    const cardRows = selectDiarioRows(makeDataset(decFilter), 'tarjetas');
+    expect(cardRows).toHaveLength(1);
+    expect(cardRows[0].balance).toBe(12000); // credit - debit positive
+
+    const incomeRows = selectDiarioRows(makeDataset(createDefaultPeriodFilter()), 'ingresos');
+    expect(incomeRows).toHaveLength(1);
+    expect(incomeRows[0].balance).toBe(200000);
+  });
+
+  it('includes USD units, investments and card debt in selectResumenData without double counting FCI as USD', () => {
+    const resumen = selectResumenData(makeDataset());
+    expect(resumen.disponibleArs).toBe(30000);
+    expect(resumen.disponibleUsd).toBe(100);
+    expect(resumen.disponibleUsdArs).toBe(150000);
+    expect(resumen.cuotasProximas).toBe(12000);
+    // Patrimonio = 30k (ARS) + 150k (USD ARS) + 20k (FCI) - 12k (Card) = 188k
+    expect(resumen.patrimonioNeto).toBe(188000);
+  });
+
+  it('resolves matrix months from periodFilter modes cleanly', () => {
+    const base = createDefaultPeriodFilter();
+    expect(resolveMatrixMonths({ ...base, mode: 'todos' }, '2026-01', 12)).toHaveLength(12);
+    expect(resolveMatrixMonths({ ...base, mode: 'mes', mesFiltro: '2026-11' }, '2026-01', 12)).toEqual(['2026-11']);
+    expect(resolveMatrixMonths({ ...base, mode: 'trimestre', anio: 2026, trimestre: '4' }, '2026-01', 12)).toEqual([
+      '2026-10',
+      '2026-11',
+      '2026-12',
+    ]);
+    expect(resolveMatrixMonths({ ...base, mode: 'anio', anio: 2026 }, '2026-01', 12)).toHaveLength(12);
+    expect(
+      resolveMatrixMonths({ ...base, mode: 'periodo', desde: '2026-10-05', hasta: '2026-12-20' }, '2026-01', 12)
+    ).toEqual(['2026-10', '2026-11', '2026-12']);
+  });
+});

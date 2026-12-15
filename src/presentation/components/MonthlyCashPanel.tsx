@@ -18,8 +18,13 @@ const monthLabel = (month: string) => new Intl.DateTimeFormat('es-AR', { month: 
 const dateLabel = (date: string) => date.split('-').reverse().join('/');
 type Form = 'card' | 'plan' | 'payment' | 'bill' | null;
 
-export function MonthlyCashPanel({ personaPadreId, repository, cardDebt, onTransactions }: {
-  personaPadreId: number; repository: IMonthlyCashRepository; cardDebt: Money | null; onTransactions(): void;
+export function MonthlyCashPanel({ personaPadreId, repository, cardDebt, onTransactions, onQuickPayCard, onSnapshotChange }: {
+  personaPadreId: number;
+  repository: IMonthlyCashRepository;
+  cardDebt: Money | null;
+  onTransactions(): void;
+  onQuickPayCard?: (plan: CardCashPlan, cardName: string, pendingAmount: number) => void;
+  onSnapshotChange?: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<MonthlyCashSnapshot | null>(null);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
@@ -95,13 +100,13 @@ export function MonthlyCashPanel({ personaPadreId, repository, cardDebt, onTrans
       } else if (form === 'bill' && selectedBill) {
         await repository.scheduleBill(personaPadreId, billId, billDate, expenseId || null, expenseId ? budgetMonth : null, selectedBill.scheduleRevision);
       }
-      setForm(null); await refresh();
+      setForm(null); await refresh(); onSnapshotChange?.();
     } catch (cause) { setFormError(cause instanceof Error ? cause.message : 'No se pudo guardar.'); }
     finally { setBusy(false); }
   };
   const removeAllocation = async (transactionId: string, id: string, revision: number) => {
     setBusy(true); setError('');
-    try { await repository.allocatePayment(personaPadreId, id, transactionId, 0, revision); await refresh(); }
+    try { await repository.allocatePayment(personaPadreId, id, transactionId, 0, revision); await refresh(); onSnapshotChange?.(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo quitar el vínculo.'); }
     finally { setBusy(false); }
   };
@@ -151,7 +156,22 @@ export function MonthlyCashPanel({ personaPadreId, repository, cardDebt, onTrans
           </dl>
           {values.belowMinimum && <p role="status" className="text-sm text-amber-600 dark:text-amber-400">El pago previsto no alcanza el mínimo informado en este resumen.</p>}
           {values.afterDueDate && <p role="status" className="text-sm text-amber-600 dark:text-amber-400">La fecha del pago previsto es posterior al vencimiento del resumen.</p>}
-        <button type="button" className={button} onClick={() => { setPlanId(p.id); setPaymentId(''); setAllocation(0); open('payment'); }}>Vincular un pago registrado</button>
+          <div className="flex flex-wrap gap-2">
+            {onQuickPayCard && Math.max(0, (p.planned ?? p.total) - values.paid.toAmount()) > 0 && (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => onQuickPayCard(
+                  p,
+                  cardNameOf(p.cardId),
+                  Math.round(Math.max(0, (p.planned ?? p.total) - values.paid.toAmount()) * 100) / 100
+                )}
+              >
+                Pagar resumen ahora
+              </button>
+            )}
+            <button type="button" className={button} onClick={() => { setPlanId(p.id); setPaymentId(''); setAllocation(0); open('payment'); }}>Vincular un pago registrado</button>
+          </div>
           {snapshot.payments.flatMap(payment => payment.allocations.filter(a => a.planId === p.id).map(a => <p className="flex flex-wrap items-center justify-between gap-2 text-xs" key={payment.id}>{dateLabel(payment.date)} · {money(a.amount)}<button type="button" className={button} disabled={busy} onClick={() => void removeAllocation(payment.id, p.id, a.revision)}>Quitar vínculo</button></p>))}
         </article>;
       })}

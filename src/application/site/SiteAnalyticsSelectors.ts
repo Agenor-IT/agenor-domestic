@@ -11,6 +11,7 @@ import {
   formatMonthLabel,
   generateMonthSequence,
   isDateInPeriod,
+  resolvePeriodRange,
 } from '../../domain/shared/PeriodFilter';
 
 export type DiarioBookId =
@@ -104,9 +105,18 @@ export function getProjectionAmount(
 
 function isUsdAccount(acc?: DomAccountDTO): boolean {
   if (!acc) return false;
-  if (acc.code === '1.1.02.03' || acc.code === '1.1.04.01') return true;
+  if (acc.code === '1.1.02.03') return true;
   const lower = acc.name.toLowerCase();
   return lower.includes('dólar') || lower.includes('dolar') || lower.includes('usd');
+}
+
+export function parseUsdUnitsFromMemo(text?: string | null): number | null {
+  if (!text) return null;
+  const match = /\bUSD\s+([0-9]+(?:[.,][0-9]+)?)/i.exec(text);
+  if (!match) return null;
+  const normalized = match[1].replace(',', '.');
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 function isTaxOrPerception(label: string): boolean {
@@ -132,15 +142,17 @@ export function computeAccountBalances(
   const accountMap = new Map<number, DomAccountDTO>();
   accounts.forEach((a) => {
     accountMap.set(a.id, a);
-    balances.set(a.id, 0);
+    balances.set(a.id, entries.length === 0 ? (a.currentBalance || a.openingBalance || 0) : 0);
   });
+
+  if (entries.length === 0) return balances;
 
   for (const entry of entries) {
     for (const line of entry.lines) {
       const acc = accountMap.get(line.accountId);
       if (!acc) continue;
       const prev = balances.get(acc.id) ?? 0;
-      const isDebitNormal = acc.kind === 'asset' || acc.kind === 'expense';
+      const isDebitNormal = acc.nature === 'debit';
       const delta = isDebitNormal ? line.debit - line.credit : line.credit - line.debit;
       balances.set(acc.id, prev + delta);
     }
@@ -151,10 +163,26 @@ export function computeAccountBalances(
 export function selectResumenData(data: DomesticSiteDataset) {
   const balances = computeAccountBalances(data.accounts, data.journalEntries);
   const accountById = new Map(data.accounts.map((a) => [a.id, a]));
+  const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
 
   // Liquidity balances
   let disponibleArs = 0;
-  let disponibleUsd = 0;
+  let disponibleUsdArs = 0;
+  let usdUnitsDelta = 0;
+  let hasUsdUnitMemos = false;
+
+  for (const entry of data.journalEntries) {
+    for (const line of entry.lines) {
+      const acc = accountById.get(line.accountId);
+      if (!acc || !isUsdAccount(acc) || acc.kind === 'liability' || acc.kind === 'expense' || acc.kind === 'income') continue;
+      const units = parseUsdUnitsFromMemo(line.memo || entry.description);
+      if (units !== null) {
+        hasUsdUnitMemos = true;
+        usdUnitsDelta += line.debit > 0 ? units : -units;
+      }
+    }
+  }
+
   const accountLiquidity: { name: string; code: string; balanceArs: number; balanceUsd: number }[] = [];
 
   for (const acc of data.accounts) {
@@ -163,11 +191,18 @@ export function selectResumenData(data: DomesticSiteDataset) {
     if (acc.code.startsWith('1.1.01.') || acc.code === '1.1.02.01' || acc.code === '1.1.02.02') {
       disponibleArs += bal;
       accountLiquidity.push({ name: acc.name, code: acc.code, balanceArs: bal, balanceUsd: 0 });
-    } else if (isUsdAccount(acc)) {
-      disponibleUsd += bal;
-      accountLiquidity.push({ name: acc.name, code: acc.code, balanceArs: 0, balanceUsd: bal });
+    } else if (isUsdAccount(acc) && acc.kind !== 'liability' && acc.kind !== 'expense' && acc.kind !== 'income') {
+      disponibleUsdArs += bal;
+      const usdBal = hasUsdUnitMemos && acc.code === '1.1.02.03' ? usdUnitsDelta : bal / rate;
+      accountLiquidity.push({ name: acc.name, code: acc.code, balanceArs: bal, balanceUsd: usdBal });
     }
   }
+
+  const disponibleUsd = Math.abs(disponibleUsdArs) < 0.01 && (!hasUsdUnitMemos || Math.abs(usdUnitsDelta) < 0.01)
+    ? 0
+    : hasUsdUnitMemos
+    ? usdUnitsDelta
+    : disponibleUsdArs / rate;
 
   // Fallback if journal lines aren't loaded yet: derive liquid balance from transactions
   if (data.journalEntries.length === 0 && data.transactions.length > 0) {
@@ -200,7 +235,10 @@ export function selectResumenData(data: DomesticSiteDataset) {
     0
   );
   const totalDebtBalance = data.debts.reduce((sum, d) => sum + (d.balance || 0), 0);
-  const cuotasProximas = cardUpcoming + billsUpcoming + totalDebtBalance;
+  const cardDebt = data.accounts
+    .filter((a) => a.code === '2.1.01.04')
+    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const cuotasProximas = Math.max(cardUpcoming, cardDebt) + billsUpcoming + totalDebtBalance;
 
   // Monthly evolution (last 3 / up to 6 months with activity)
   const monthBuckets = new Map<string, { income: number; expense: number }>();
@@ -243,17 +281,28 @@ export function selectResumenData(data: DomesticSiteDataset) {
   };
 
   // Net worth
+  const investments = data.accounts
+    .filter((a) => !a.isArchived && a.code.startsWith('1.1.04.'))
+    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const inventoryAccounts = data.accounts
+    .filter((a) => !a.isArchived && a.code.startsWith('1.1.05.'))
+    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
   const receivables = data.accounts
-    .filter((a) => a.code.startsWith('1.1.03.'))
+    .filter((a) => !a.isArchived && a.code.startsWith('1.1.03.'))
     .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
   const fixedAssetsNet = data.fixedAssets.reduce(
     (s, f) => s + Math.max(0, f.acquisitionCost - f.accumulatedDepreciation),
     0
   );
-  const liabilities = data.accounts
-    .filter((a) => a.kind === 'liability')
+  const nonLoanLiabilities = data.accounts
+    .filter((a) => !a.isArchived && a.kind === 'liability' && !a.code.startsWith('2.2.01.'))
     .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
-  const patrimonioNeto = disponibleArs + receivables + fixedAssetsNet - Math.max(liabilities, totalDebtBalance);
+  const loanAccountBalance = data.accounts
+    .filter((a) => !a.isArchived && a.code.startsWith('2.2.01.'))
+    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const totalLiabilities = nonLoanLiabilities + Math.max(loanAccountBalance, totalDebtBalance);
+  const patrimonioNeto =
+    disponibleArs + disponibleUsdArs + investments + inventoryAccounts + receivables + fixedAssetsNet - totalLiabilities;
 
   // Providers aggregation
   const providerMap = new Map<string, ProviderSummaryRow>();
@@ -294,14 +343,10 @@ export function selectResumenData(data: DomesticSiteDataset) {
     };
   });
 
-  // Card debt from account 2.1.01.04
-  const cardDebt = data.accounts
-    .filter((a) => a.code === '2.1.01.04')
-    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
-
   return {
     disponibleArs,
     disponibleUsd,
+    disponibleUsdArs,
     resultadoPeriodo,
     ingresosPeriodo,
     gastosPeriodo,
@@ -321,10 +366,32 @@ export function selectResumenData(data: DomesticSiteDataset) {
   };
 }
 
-export function selectFlowProjection(data: DomesticSiteDataset, startYm: string) {
-  const months = generateMonthSequence(startYm, 12);
+export function selectFlowProjection(data: DomesticSiteDataset, startYm: string, monthsOverride?: string[]) {
+  const months = monthsOverride && monthsOverride.length > 0 ? monthsOverride : generateMonthSequence(startYm, 12);
   const resumen = selectResumenData(data);
-  const rate = data.usdExchangeRate ?? 1550;
+  const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
+  const accountById = new Map(data.accounts.map((a) => [a.id, a]));
+
+  const usdActivityByMonth = new Map<string, { compraArs: number; compraUsd: number; egresoUsd: number }>();
+  for (const entry of data.journalEntries) {
+    const ym = entry.entryDate?.slice(0, 7);
+    if (!ym) continue;
+    for (const line of entry.lines) {
+      const acc = accountById.get(line.accountId);
+      if (!acc || acc.code !== '1.1.02.03') continue;
+      const cur = usdActivityByMonth.get(ym) ?? { compraArs: 0, compraUsd: 0, egresoUsd: 0 };
+      const units = parseUsdUnitsFromMemo(line.memo || entry.description);
+      if (line.debit > 0) {
+        cur.compraArs += line.debit;
+        cur.compraUsd += units ?? line.debit / rate;
+      }
+      if (line.credit > 0) {
+        cur.compraArs -= line.credit;
+        cur.egresoUsd += units ?? line.credit / rate;
+      }
+      usdActivityByMonth.set(ym, cur);
+    }
+  }
 
   let runningArs = resumen.disponibleArs;
   let runningUsd = resumen.disponibleUsd;
@@ -342,7 +409,16 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string)
     const otrosPagos = (data.cashSnapshot?.bills ?? [])
       .filter((b) => (b.dueDate ?? b.date).slice(0, 7) === ym)
       .reduce((s, b) => s + pendingBillAmount(b).toAmount(), 0);
-    const neto = cobros - pagosEfectivo - cuotasTarjeta - otrosPagos;
+    const usdMonth = usdActivityByMonth.get(ym);
+    const compraUsdArs = Math.max(0, usdMonth?.compraArs ?? 0);
+    const reintegroImpuestos = data.transactions
+      .filter((tx) => tx.occurredOn?.slice(0, 7) === ym && tx.direction === 'income')
+      .filter((tx) => {
+        const desc = tx.description.toLowerCase();
+        return (desc.includes('reintegro') || desc.includes('devolucion') || desc.includes('devolución')) && isTaxOrPerception(desc);
+      })
+      .reduce((s, tx) => s + tx.amount, 0);
+    const neto = cobros - pagosEfectivo - cuotasTarjeta - otrosPagos - compraUsdArs + reintegroImpuestos;
     const saldoInicial = runningArs;
     const saldoFinal = saldoInicial + neto;
     runningArs = saldoFinal;
@@ -353,8 +429,8 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string)
       pagosEfectivo,
       cuotasTarjeta,
       otrosPagos,
-      compraUsdArs: 0,
-      reintegroImpuestos: 0,
+      compraUsdArs,
+      reintegroImpuestos,
       neto,
       saldoFinal,
     };
@@ -362,9 +438,10 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string)
 
   const usdCols = months.map((ym) => {
     const saldoInicial = runningUsd;
+    const usdMonth = usdActivityByMonth.get(ym);
     const ingresosUsd = 0;
-    const egresosUsd = 0;
-    const compraUsd = 0;
+    const egresosUsd = usdMonth?.egresoUsd ?? 0;
+    const compraUsd = usdMonth?.compraUsd ?? 0;
     const neto = ingresosUsd - egresosUsd + compraUsd;
     const saldoFinal = saldoInicial + neto;
     runningUsd = saldoFinal;
@@ -393,10 +470,25 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string)
   return { months, arsCols, usdCols, itemizedRows };
 }
 
-export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: string) {
-  const months = generateMonthSequence(startYm, 13);
+export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: string, monthsOverride?: string[]) {
+  const months = monthsOverride && monthsOverride.length > 0 ? monthsOverride : generateMonthSequence(startYm, 12);
   const accountById = new Map(data.accounts.map((a) => [a.id, a]));
-  const rate = data.usdExchangeRate ?? 1550;
+  const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
+
+  const expenseCategoryMatcher = new Map<string, string>();
+  for (const e of data.expenses) {
+    if (e.category) {
+      expenseCategoryMatcher.set(e.concept.trim().toLowerCase(), e.category);
+      expenseCategoryMatcher.set(`${e.supplierName}::${e.concept}`.trim().toLowerCase(), e.category);
+    }
+  }
+  const ventureCategoryMatcher = new Map<string, string>();
+  for (const v of data.ventures) {
+    if (v.category) {
+      ventureCategoryMatcher.set(v.projectName.trim().toLowerCase(), v.category);
+      ventureCategoryMatcher.set(`${v.clientName}::${v.projectName}`.trim().toLowerCase(), v.category);
+    }
+  }
 
   const actualByMonth = new Map<
     string,
@@ -424,7 +516,11 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
     if (!ym || !actualByMonth.has(ym)) continue;
     const bucket = actualByMonth.get(ym)!;
     const acc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
-    const cat = acc?.name || tx.operationType || 'Otros';
+    const descKey = tx.description.trim().toLowerCase();
+    const pairKey = `${tx.counterparty || ''}::${tx.description}`.trim().toLowerCase();
+    const cat = tx.direction === 'income'
+      ? (ventureCategoryMatcher.get(pairKey) ?? ventureCategoryMatcher.get(descKey) ?? acc?.name ?? tx.operationType ?? 'Otros')
+      : (expenseCategoryMatcher.get(pairKey) ?? expenseCategoryMatcher.get(descKey) ?? acc?.name ?? tx.operationType ?? 'Otros');
 
     if (tx.direction === 'income' && tx.operationType !== 'cobro') {
       bucket.income += tx.amount;
@@ -505,8 +601,12 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
   };
 }
 
+const CREDIT_NORMAL_BOOKS = new Set<DiarioBookId>(['tarjetas', 'tarjetas-usd', 'ingresos', 'deudas']);
+
 export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId): LedgerRow[] {
   const accountById = new Map(data.accounts.map((a) => [a.id, a]));
+  const isCreditNormal = CREDIT_NORMAL_BOOKS.has(book);
+  const periodRange = resolvePeriodRange(data.periodFilter);
 
   const matchesBook = (acc?: DomAccountDTO): boolean => {
     if (!acc) return false;
@@ -517,11 +617,11 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
       case 'bancos':
         return code === '1.1.02.01' || code === '1.1.02.02';
       case 'bancos-usd':
-        return isUsdAccount(acc);
+        return acc.kind !== 'liability' && acc.kind !== 'expense' && acc.kind !== 'income' && isUsdAccount(acc);
       case 'tarjetas':
-        return code === '2.1.01.04';
+        return code === '2.1.01.04' && !isUsdAccount(acc);
       case 'tarjetas-usd':
-        return code === '2.1.01.04' && isUsdAccount(acc);
+        return (acc.kind === 'liability' || code.startsWith('2.1.01.04')) && isUsdAccount(acc);
       case 'ingresos':
         return acc.kind === 'income';
       case 'egresos':
@@ -543,20 +643,31 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
       }
     }
 
+    let openingBalance = 0;
     const rawRows: Omit<LedgerRow, 'balance'>[] = [];
     for (const entry of data.journalEntries) {
-      if (!isDateInPeriod(entry.entryDate, data.periodFilter)) continue;
+      const entryDay = entry.entryDate?.slice(0, 10) || '';
+      const isBeforePeriod = Boolean(periodRange.start && entryDay < periodRange.start);
+      const inPeriod = isDateInPeriod(entry.entryDate, data.periodFilter);
+      if (!isBeforePeriod && !inPeriod) continue;
       const linkedTx = entry.id != null ? txByJournalId.get(entry.id) : undefined;
       for (const line of entry.lines) {
         const acc = accountById.get(line.accountId);
         if (!matchesBook(acc)) continue;
+        const usdUnits = book === 'bancos-usd' ? parseUsdUnitsFromMemo(line.memo || entry.description) : null;
+        const lineDebit = usdUnits !== null ? (line.debit > 0 ? usdUnits : 0) : line.debit;
+        const lineCredit = usdUnits !== null ? (line.credit > 0 ? usdUnits : 0) : line.credit;
+        if (isBeforePeriod) {
+          openingBalance += isCreditNormal ? lineCredit - lineDebit : lineDebit - lineCredit;
+          continue;
+        }
         rawRows.push({
           id: `${entry.id}-${line.id}`,
           date: entry.entryDate,
           concept: line.memo || entry.description,
           account: acc ? `${acc.code} · ${acc.name}` : `Cuenta #${line.accountId}`,
-          debit: line.debit,
-          credit: line.credit,
+          debit: lineDebit,
+          credit: lineCredit,
           transactionId: linkedTx?.id,
           journalEntryId: entry.id,
           entryNumber: entry.entryNumber,
@@ -565,10 +676,14 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
       }
     }
 
-    rawRows.sort((a, b) => a.date.localeCompare(b.date));
-    let running = 0;
+    rawRows.sort((a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.entryNumber ?? 0) - (b.entryNumber ?? 0) ||
+      a.id.localeCompare(b.id)
+    );
+    let running = openingBalance;
     return rawRows.map((row) => {
-      running += row.debit - row.credit;
+      running += isCreditNormal ? row.credit - row.debit : row.debit - row.credit;
       return { ...row, balance: running };
     });
   }

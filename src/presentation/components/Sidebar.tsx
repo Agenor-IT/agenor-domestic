@@ -62,7 +62,11 @@ const DOMESTIC_MANAGEMENT_ITEMS: NavigationItem[] = [
   { id: 'deudas', label: 'Deudas', icon: Landmark },
   { id: 'acreedores', label: 'Acreedores', icon: Users },
   { id: 'patrimonio', label: 'Patrimonio & Consumo', icon: Building2 },
+];
+
+const ADVANCED_ACCOUNTING_ITEMS: NavigationItem[] = [
   { id: 'contable', label: 'Contabilidad RT 6', icon: SlidersHorizontal },
+  { id: 'parametros', label: 'Parámetros & USD', icon: Calculator },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -90,6 +94,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isDiarioActive = currentTab.startsWith('diario/');
   const isDomesticActive = DOMESTIC_MANAGEMENT_ITEMS.some((i) => i.id === currentTab);
+  const isAdvancedActive = ADVANCED_ACCOUNTING_ITEMS.some((i) => i.id === currentTab);
 
   useEffect(() => {
     if (!fullscreenAvailable) return;
@@ -299,11 +304,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {!collapsed && (
               <details open={isDomesticActive} className="group">
                 <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-2.5 py-2 text-[12px] font-medium text-[#adb4c4] hover:bg-[#20252f] hover:text-[#f3f4f7]">
-                  <span>Gestión operativa</span>
+                  <span>Gestión del hogar</span>
                   <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
                 </summary>
                 <div className="mt-1 space-y-0.5">
                   {DOMESTIC_MANAGEMENT_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = currentTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleNavigate(item.id)}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                          active
+                            ? 'bg-[#26334e] text-[#f3f4f7] font-medium'
+                            : 'text-[#adb4c4] hover:text-[#f3f4f7] hover:bg-[#20252f]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
+
+            {/* Contabilidad normativa y parámetros avanzados */}
+            {!collapsed && (
+              <details open={isAdvancedActive} className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-2.5 py-2 text-[12px] font-medium text-[#adb4c4] hover:bg-[#20252f] hover:text-[#f3f4f7]">
+                  <span>Avanzado / Contabilidad</span>
+                  <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-1 space-y-0.5">
+                  {ADVANCED_ACCOUNTING_ITEMS.map((item) => {
                     const Icon = item.icon;
                     const active = currentTab === item.id;
                     return (

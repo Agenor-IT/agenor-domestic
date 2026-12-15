@@ -60,9 +60,10 @@ const EXPENSE_CATEGORIES = [
 
 interface ExpensesPanelProps {
   onExpensesChange?: () => void;
+  onQuickPayExpense?: (expense: DomExpenseDTO) => void;
 }
 
-export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange }) => {
+export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, onQuickPayExpense }) => {
   const { personaPadreId } = useDomesticAccess();
   const [paginatedData, setPaginatedData] = useState<PaginatedExpensesResult | null>(null);
   const [allExpenses, setAllExpenses] = useState<DomExpenseDTO[]>([]);
@@ -835,6 +836,9 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange }
                       </div>
                       {mobileActionsId === actionId && (
                         <div id={`expense-actions-${row.expenseId}`} className="mt-2 grid grid-cols-2 gap-2 border-t border-gray-100 pt-2 dark:border-gray-800">
+                          {expense?.status === 'activo' && onQuickPayExpense && (
+                            <button type="button" onClick={() => { setMobileActionsId(null); onQuickPayExpense(expense); }} className="col-span-2 rounded-lg bg-emerald-600 px-2 py-2 text-xs font-bold text-white">Pagar ahora</button>
+                          )}
                           <button type="button" onClick={() => { setMobileActionsId(null); handleShowRowReceipts(row.category, row.supplierName); }} className="rounded-lg bg-gray-100 px-2 py-2 text-xs font-semibold text-gray-800 dark:bg-gray-800 dark:text-gray-100">Comprobantes</button>
                           {expense && <button type="button" onClick={() => { setMobileActionsId(null); handleOpenViewModal(expense); }} className="rounded-lg bg-gray-100 px-2 py-2 text-xs font-semibold text-gray-800 dark:bg-gray-800 dark:text-gray-100">Ver gasto</button>}
                           {expense && <button type="button" onClick={() => { setMobileActionsId(null); handleOpenEditModal(expense); }} className="rounded-lg bg-gray-100 px-2 py-2 text-xs font-semibold text-gray-800 dark:bg-gray-800 dark:text-gray-100">Editar</button>}
@@ -872,6 +876,19 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange }
                         ))}
                         <td data-label="Acciones" className="py-3.5 px-4 text-center">
                           <div className="flex items-center justify-center gap-1">
+                            {(() => {
+                              const expense = allExpenses.find(item => item.id === row.expenseId);
+                              return expense?.status === 'activo' && onQuickPayExpense ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onQuickPayExpense(expense)}
+                                  className="px-2 py-1 text-[11px] font-bold rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+                                  title={`Pagar ${expense.concept} en 1 clic`}
+                                >
+                                  Pagar
+                                </button>
+                              ) : null;
+                            })()}
                             <button type="button" onClick={() => handleShowRowReceipts(row.category, row.supplierName)} className="p-1.5 text-emerald-600 dark:text-emerald-400 rounded-lg" title={`Ver comprobantes de ${row.category} / ${row.supplierName}`} aria-label={`Ver comprobantes de ${row.category} / ${row.supplierName}`}><Eye className="w-4 h-4" /></button>
                             <button type="button" onClick={() => {
                               const expense = allExpenses.find(item => item.id === row.expenseId);

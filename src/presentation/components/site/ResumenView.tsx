@@ -10,6 +10,7 @@ import {
   formatMonthLabel,
   resolvePeriodRange,
 } from '../../../domain/shared/PeriodFilter';
+import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import {
   SiteColumn,
@@ -25,6 +26,8 @@ interface ResumenViewProps {
   onApplyPeriod: (next: PeriodFilterState) => void;
   onNavigate: (tab: string) => void;
   onNewTransaction: () => void;
+  onOpenTransfer?: () => void;
+  onOpenUsdExchange?: () => void;
 }
 
 export const ResumenView: React.FC<ResumenViewProps> = ({
@@ -33,9 +36,11 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   onApplyPeriod,
   onNavigate,
   onNewTransaction,
+  onOpenTransfer,
+  onOpenUsdExchange,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const currentYm = new Date().toISOString().slice(0, 7);
+  const currentYm = argentinaDate().slice(0, 7);
   const periodInfo = useMemo(() => resolvePeriodRange(periodFilter), [periodFilter]);
   const resumen = useMemo(() => selectResumenData(dataset), [dataset]);
   const flow = useMemo(() => selectFlowProjection(dataset, currentYm), [dataset, currentYm]);
@@ -53,6 +58,28 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
       (p) => p.name.toLowerCase().includes(q) || p.identification.toLowerCase().includes(q)
     );
   }, [resumen.providers, q]);
+
+  const filteredLiquidity = useMemo(() => {
+    if (!q) return resumen.accountLiquidity;
+    return resumen.accountLiquidity.filter((a) => a.name.toLowerCase().includes(q) || a.code.toLowerCase().includes(q));
+  }, [resumen.accountLiquidity, q]);
+
+  const filteredTopIncomes = useMemo(() => {
+    if (!q) return resumen.topIncomes;
+    return resumen.topIncomes.filter((i) => i.name.toLowerCase().includes(q));
+  }, [resumen.topIncomes, q]);
+
+  const filteredTopExpenses = useMemo(() => {
+    if (!q) return resumen.topExpenses;
+    return resumen.topExpenses.filter((i) => i.name.toLowerCase().includes(q));
+  }, [resumen.topExpenses, q]);
+
+  const filteredCreditors = useMemo(() => {
+    if (!q) return resumen.creditorRows;
+    return resumen.creditorRows.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.note || '').toLowerCase().includes(q)
+    );
+  }, [resumen.creditorRows, q]);
 
   const creditorCols: SiteColumn<(typeof resumen.creditorRows)[number]>[] = [
     { key: 'name', label: 'Acreedor', sortValue: (r) => r.name, render: (r) => r.name },
@@ -132,8 +159,26 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             Resumen financiero
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--muted)]">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
           <span>Datos en vivo · Supabase</span>
+          {onOpenTransfer && (
+            <button
+              type="button"
+              onClick={onOpenTransfer}
+              className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+            >
+              Transferir
+            </button>
+          )}
+          {onOpenUsdExchange && (
+            <button
+              type="button"
+              onClick={onOpenUsdExchange}
+              className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+            >
+              USD
+            </button>
+          )}
           <button
             type="button"
             onClick={onNewTransaction}
@@ -321,11 +366,11 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
 
           <div className="site-card p-4 space-y-3">
             <h3 className="text-sm font-semibold text-[var(--text)]">Principales ingresos</h3>
-            {resumen.topIncomes.length === 0 ? (
-              <p className="text-xs text-[var(--muted)]">Sin ingresos en el período</p>
+            {filteredTopIncomes.length === 0 ? (
+              <p className="text-xs text-[var(--muted)]">Sin ingresos para el filtro actual</p>
             ) : (
               <ul className="space-y-2.5">
-                {resumen.topIncomes.map((item) => (
+                {filteredTopIncomes.map((item) => (
                   <li key={item.name} className="space-y-1">
                     <div className="flex justify-between text-xs">
                       <span className="truncate text-[var(--text)]">{item.name}</span>
@@ -340,11 +385,11 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
 
           <div className="site-card p-4 space-y-3">
             <h3 className="text-sm font-semibold text-[var(--text)]">Principales gastos</h3>
-            {resumen.topExpenses.length === 0 ? (
-              <p className="text-xs text-[var(--muted)]">Sin gastos en el período</p>
+            {filteredTopExpenses.length === 0 ? (
+              <p className="text-xs text-[var(--muted)]">Sin gastos para el filtro actual</p>
             ) : (
               <ul className="space-y-2.5">
-                {resumen.topExpenses.map((item) => (
+                {filteredTopExpenses.map((item) => (
                   <li key={item.name} className="space-y-1">
                     <div className="flex justify-between text-xs">
                       <span className="truncate text-[var(--text)]">{item.name}</span>
@@ -375,7 +420,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-[var(--muted)]">Dinero disponible por cuenta</p>
             <ul className="divide-y divide-[var(--line)] text-xs tabular-nums">
-              {resumen.accountLiquidity.map((acc) => (
+              {filteredLiquidity.map((acc) => (
                 <li key={acc.code} className="flex items-center justify-between py-1.5">
                   <span className="text-[var(--text)]">{acc.name}</span>
                   <span className="font-medium text-[var(--text)]">
@@ -399,7 +444,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             </button>
           </div>
           <SiteSortableTable
-            rows={resumen.creditorRows}
+            rows={filteredCreditors}
             columns={creditorCols}
             getRowKey={(r) => r.id}
             emptyMessage="No hay acreedores cargados."

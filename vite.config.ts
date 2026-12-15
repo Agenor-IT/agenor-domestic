@@ -9,6 +9,11 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
+      workbox: {
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true
+      },
       devOptions: {
         enabled: false
       },
@@ -16,7 +21,7 @@ export default defineConfig({
       manifest: {
         name: 'Agenor Domestic - Finanzas del Hogar',
         short_name: 'Agenor Domestic',
-        description: 'Dashboard Financiero Doméstico con DDD y Clean Architecture',
+        description: 'Finanzas personales y contabilidad doméstica',
         theme_color: '#12355b',
         background_color: '#f4f6f8',
         display: 'standalone',
@@ -42,7 +47,7 @@ export default defineConfig({
   ],
   server: {
     port: 8090,
-    strictPort: false
+    strictPort: true
   },
   build: {
     chunkSizeWarningLimit: 600,

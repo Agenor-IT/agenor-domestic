@@ -8,7 +8,9 @@ import {
   PeriodFilterState,
   formatDateShort,
   formatMonthLabel,
+  resolveMatrixMonths,
 } from '../../../domain/shared/PeriodFilter';
+import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import {
   SiteColumn,
@@ -32,9 +34,10 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [drilldown, setDrilldown] = useState<'ingresos' | 'egresos' | null>(null);
 
-  const currentYear = new Date().getFullYear();
-  const startYm = `${currentYear - 1}-10`;
-  const comparison = useMemo(() => selectMonthlyComparison(dataset, startYm), [dataset, startYm]);
+  const currentYear = Number(argentinaDate().slice(0, 4));
+  const startYm = `${currentYear}-01`;
+  const matrixMonths = useMemo(() => resolveMatrixMonths(periodFilter, startYm, 12), [periodFilter, startYm]);
+  const comparison = useMemo(() => selectMonthlyComparison(dataset, startYm, matrixMonths), [dataset, startYm, matrixMonths]);
   const q = searchQuery.trim().toLowerCase();
 
   const drilldownRows = useMemo(() => {

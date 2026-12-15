@@ -1,16 +1,42 @@
-import { RecpamInflationSection } from './RecpamInflationSection';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { CustomPaymentMethod } from '../../domain/shared/PaymentMethod';
-import { CreditCard, Building2, Wallet } from 'lucide-react';
-import { FiscalYearsSection } from './FiscalYearsSection';
+import { CreditCard, Building2, Wallet, DollarSign, Save } from 'lucide-react';
+import { FormattedNumberInput } from './FormattedNumberInput';
 
 interface ParametersPanelProps {
   paymentMethods: CustomPaymentMethod[];
+  usdExchangeRate?: number;
+  onSaveUsdRate?: (rate: number) => Promise<void>;
 }
 
 export const ParametersPanel: React.FC<ParametersPanelProps> = ({
-  paymentMethods
+  paymentMethods,
+  usdExchangeRate = 1550,
+  onSaveUsdRate,
 }) => {
+  const [rateDraft, setRateDraft] = useState<number>(usdExchangeRate);
+  const [savingRate, setSavingRate] = useState(false);
+  const [rateMsg, setRateMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRateDraft(usdExchangeRate);
+  }, [usdExchangeRate]);
+
+  const handleSaveRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveUsdRate || !Number.isFinite(rateDraft) || rateDraft <= 0) return;
+    setSavingRate(true);
+    setRateMsg(null);
+    try {
+      await onSaveUsdRate(rateDraft);
+      setRateMsg('Cotización USD actualizada.');
+    } catch (err) {
+      setRateMsg(err instanceof Error ? err.message : 'No se pudo guardar la cotización.');
+    } finally {
+      setSavingRate(false);
+    }
+  };
+
   const getMethodIcon = (type: 'cash' | 'bank' | 'card') => {
     switch (type) {
       case 'cash': return <Wallet className="w-4 h-4 text-emerald-500" />;
@@ -66,10 +92,10 @@ export const ParametersPanel: React.FC<ParametersPanelProps> = ({
                   <tr key={pm.id} className="record-row hover:bg-gray-50/50 dark:hover:bg-[#1E293B]/40 transition-colors">
                     <td data-label="Medio de pago" data-primary="true" className="py-3 px-4 font-bold text-gray-900 dark:text-white sticky left-0 bg-white dark:bg-[#0F172A] z-10">
                       <div className="flex items-center gap-2">
-                      <div className="p-1.5 bg-gray-100 dark:bg-[#0F172A] rounded-lg shrink-0">
-                        {getMethodIcon(pm.type)}
-                      </div>
-                      <span className="truncate">{pm.name}</span>
+                        <div className="p-1.5 bg-gray-100 dark:bg-[#0F172A] rounded-lg shrink-0">
+                          {getMethodIcon(pm.type)}
+                        </div>
+                        <span className="truncate">{pm.name}</span>
                       </div>
                     </td>
                     <td data-label="Tipo" className="py-3 px-4 text-gray-600 dark:text-gray-300 font-medium whitespace-nowrap">
@@ -101,13 +127,41 @@ export const ParametersPanel: React.FC<ParametersPanelProps> = ({
         </div>
       </section>
 
-
-      {/* SECCIÓN 2: AJUSTE POR INFLACIÓN EN MONEDA HOMOGÉNEA (RT 6) */}
-      <RecpamInflationSection />
-
-      {/* SECCIÓN 3: GESTIÓN DE EJERCICIOS ECONÓMICOS Y SALDOS INICIALES */}
-      <FiscalYearsSection />
-
+      {/* SECCIÓN 2: TIPO DE CAMBIO DE REFERENCIA */}
+      {onSaveUsdRate && (
+        <section className="bg-white dark:bg-[#0F172A] border border-gray-200 dark:border-gray-800 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
+          <div className="border-b border-gray-200 dark:border-gray-800 pb-3">
+            <h2 className="text-base sm:text-lg font-bold text-[#172033] dark:text-white flex items-center gap-2">
+              <DollarSign className="w-5 h-5 text-emerald-500 shrink-0" />
+              <span>2. Cotización USD de Referencia</span>
+            </h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              Se usa para valuar saldos en dólares y proyecciones de presupuesto y flujo en pesos.
+            </p>
+          </div>
+          <form onSubmit={handleSaveRate} className="flex flex-wrap items-end gap-3">
+            <div className="w-48">
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                Tipo de cambio ($ ARS / USD)
+              </label>
+              <FormattedNumberInput
+                value={rateDraft}
+                onChange={setRateDraft}
+                className="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-[#1E293B] p-2.5 text-sm font-bold text-gray-900 dark:text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingRate || rateDraft <= 0}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" />
+              <span>{savingRate ? 'Guardando…' : 'Guardar cotización'}</span>
+            </button>
+            {rateMsg && <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{rateMsg}</span>}
+          </form>
+        </section>
+      )}
     </div>
   );
 };

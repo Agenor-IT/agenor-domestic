@@ -15,7 +15,8 @@ interface BottomNavProps {
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onTabChange, onNewAdjustment, onNewTransaction, onOpenVoice, voiceActive, voiceVisible, onOpenCamera, onOpenMore, moreOpen }) => {
-  const isMoreActive = moreOpen || currentTab !== 'dashboard';
+  const isHome = currentTab === 'resumen' || currentTab === 'dashboard';
+  const isMoreActive = moreOpen || !isHome;
 
   return (
     <nav
@@ -24,10 +25,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onTabChange, o
     >
       <button
         type="button"
-        onClick={() => onTabChange('dashboard')}
-        aria-current={currentTab === 'dashboard' ? 'page' : undefined}
+        onClick={() => onTabChange('resumen')}
+        aria-current={isHome ? 'page' : undefined}
         className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-[10px] font-semibold leading-tight transition-colors ${
-          currentTab === 'dashboard' ? 'bg-[#0088FF]/20 text-[#38BDF8]' : 'text-[#94A3B8] hover:text-white'
+          isHome ? 'bg-[#0088FF]/20 text-[#38BDF8]' : 'text-[#94A3B8] hover:text-white'
         }`}
       >
         <LayoutDashboard className="h-5 w-5 shrink-0" aria-hidden="true" />

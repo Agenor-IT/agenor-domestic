@@ -3,7 +3,8 @@ import {
   DomesticSiteDataset,
   selectMonthlyComparison,
 } from '../../../application/site/SiteAnalyticsSelectors';
-import { PeriodFilterState, formatMonthLabel } from '../../../domain/shared/PeriodFilter';
+import { PeriodFilterState, formatMonthLabel, resolveMatrixMonths } from '../../../domain/shared/PeriodFilter';
+import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import { SiteDetailsAccordion, formatArs } from './SitePrimitives';
 
@@ -27,9 +28,10 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
   onApplyPeriod,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const currentYear = new Date().getFullYear();
-  const startYm = `${currentYear - 1}-10`;
-  const comparison = useMemo(() => selectMonthlyComparison(dataset, startYm), [dataset, startYm]);
+  const currentYear = Number(argentinaDate().slice(0, 4));
+  const startYm = `${currentYear}-01`;
+  const matrixMonths = useMemo(() => resolveMatrixMonths(periodFilter, startYm, 12), [periodFilter, startYm]);
+  const comparison = useMemo(() => selectMonthlyComparison(dataset, startYm, matrixMonths), [dataset, startYm, matrixMonths]);
   const q = searchQuery.trim().toLowerCase();
 
   const rows = useMemo(() => {
@@ -39,11 +41,13 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
         label: 'Ingresos',
         values: months.map((ym) => (budgetByMonth.get(ym)?.income ?? 0) - (actualByMonth.get(ym)?.income ?? 0)),
         isPp: false,
+        colorMode: 'favorableIfNegative' as const,
       },
       {
         label: 'Egresos en pesos',
         values: months.map((ym) => (budgetByMonth.get(ym)?.expenseArs ?? 0) - (actualByMonth.get(ym)?.expense ?? 0)),
         isPp: false,
+        colorMode: 'favorableIfPositive' as const,
       },
       {
         label: 'Egresos totales en pesos',
@@ -53,6 +57,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
           return ((b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate) - (a?.expense ?? 0);
         }),
         isPp: false,
+        colorMode: 'favorableIfPositive' as const,
       },
       {
         label: 'Ahorro neto',
@@ -64,6 +69,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
           return bNet - aNet;
         }),
         isPp: false,
+        colorMode: 'favorableIfNegative' as const,
       },
       {
         label: 'Tasa de ahorro',
@@ -75,6 +81,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
           return bRate - aRate;
         }),
         isPp: true,
+        colorMode: 'favorableIfNegative' as const,
       },
       {
         label: 'Impuestos y percepciones (% de egresos)',
@@ -86,6 +93,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
           return bTax - aTax;
         }),
         isPp: true,
+        colorMode: 'favorableIfPositive' as const,
       },
     ];
     return q ? list.filter((r) => r.label.toLowerCase().includes(q)) : list;
@@ -94,9 +102,10 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
   const incomeCats = comparison.incomeCategories.filter((c) => !q || c.toLowerCase().includes(q));
   const expenseCats = comparison.expenseCategories.filter((c) => !q || c.toLowerCase().includes(q));
 
-  const deltaColor = (v: number) => {
+  const deltaColor = (v: number, mode: 'favorableIfNegative' | 'favorableIfPositive') => {
     if (Math.abs(v) < 0.005) return 'text-[var(--muted)]';
-    return v > 0 ? 'text-[#a6e7b5]' : 'text-[#ffb3b5]';
+    const isFavorable = mode === 'favorableIfPositive' ? v > 0 : v < 0;
+    return isFavorable ? 'text-[#a6e7b5]' : 'text-[#ffb3b5]';
   };
 
   return (
@@ -107,7 +116,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
           Presupuesto vs. Histórico
         </h1>
         <p className="mt-1 text-xs text-[var(--muted)]">
-          Presupuesto menos histórico. Verde: presupuesto mayor. Rojo: presupuesto menor.
+          Presupuesto menos histórico. Verde: favorable (más ingreso o ahorro, o menor gasto). Rojo: desfavorable.
         </p>
       </header>
 
@@ -146,7 +155,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                 {row.values.map((v, i) => (
                   <td
                     key={comparison.months[i]}
-                    className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${deltaColor(v)}`}
+                    className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${deltaColor(v, row.colorMode)}`}
                   >
                     {Math.abs(v) < 0.005 ? '—' : row.isPp ? formatPp(v) : formatArs(v, true)}
                   </td>
@@ -183,7 +192,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                       (comparison.budgetByMonth.get(ym)?.incomeCats.get(cat) ?? 0) -
                       (comparison.actualByMonth.get(ym)?.incomeCats.get(cat) ?? 0);
                     return (
-                      <td key={ym} className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${deltaColor(diff)}`}>
+                      <td key={ym} className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${deltaColor(diff, 'favorableIfNegative')}`}>
                         {Math.abs(diff) < 0.005 ? '—' : formatArs(diff, true)}
                       </td>
                     );
@@ -221,7 +230,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                       (comparison.budgetByMonth.get(ym)?.expenseCats.get(cat) ?? 0) -
                       (comparison.actualByMonth.get(ym)?.expenseCats.get(cat) ?? 0);
                     return (
-                      <td key={ym} className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${deltaColor(diff)}`}>
+                      <td key={ym} className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${deltaColor(diff, 'favorableIfPositive')}`}>
                         {Math.abs(diff) < 0.005 ? '—' : formatArs(diff, true)}
                       </td>
                     );

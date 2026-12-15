@@ -25,7 +25,7 @@ import { DomAccountDTO } from '../../domain/repositories/IAccountingRepository';
 import { ReceiptDraft } from '../../domain/receipts/ReceiptDraft';
 import { PurchaseItemInput, validatePurchaseItems } from '../../domain/consumption/Consumption';
 import { PurchaseItemsEditor } from './PurchaseItemsEditor';
-import { validPlanDate } from '../../domain/cashflow/MonthlyCashPlan';
+import { PlannedCard, validPlanDate } from '../../domain/cashflow/MonthlyCashPlan';
 
 export interface TransactionSubmitData {
   description: string;
@@ -46,6 +46,8 @@ export interface TransactionSubmitData {
   purchaseItems?: PurchaseItemInput[];
   billDueDate?: string | null;
   billScheduleRevision?: number;
+  installments?: number;
+  cardId?: string;
 }
 
 interface TransactionModalProps {
@@ -56,6 +58,7 @@ interface TransactionModalProps {
   paymentMethods: CustomPaymentMethod[];
   accounts: DomAccountDTO[];
   transactions: TransactionItem[];
+  cards?: PlannedCard[];
   initialData?: Partial<TransactionSubmitData> & { id?: string };
   receiptDraft?: ReceiptDraft;
 }
@@ -68,13 +71,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   paymentMethods,
   accounts,
   transactions,
+  cards = [],
   initialData,
   receiptDraft
 }) => {
   const { personaPadreId } = useDomesticAccess();
   const activeMethods = paymentMethods.filter(pm => pm.active);
   const defaultMethodId = activeMethods.find(method => method.type !== 'card')?.id || activeMethods[0]?.id || '';
-  const defaultOpNum = `OP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const initialDirection: 'income' | 'expense' = initialData?.direction || 'expense';
+  const initialOpType: TransactionSubmitData['operationType'] =
+    initialData?.operationType || (initialDirection === 'income' ? 'venta' : 'compra');
 
   const expenseRepo = useMemo(() => new SupabaseDomExpenseRepository(), []);
   const venturesQuery = useDomesticVentures(personaPadreId);
@@ -86,18 +92,18 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   const [description, setDescription] = useState(initialData?.description || '');
   const [amount, setAmount] = useState(initialData?.amount || 0);
-  const [direction, setDirection] = useState<'income' | 'expense'>(initialData?.direction || 'income');
+  const [direction, setDirection] = useState<'income' | 'expense'>(initialDirection);
   const [paymentMethod, setPaymentMethod] = useState<string>(receiptDraft ? '' : initialData?.paymentMethod || defaultMethodId);
   const [occurredOn, setOccurredOn] = useState(initialData?.occurredOn ?? argentinaDate());
   const [billDueDate, setBillDueDate] = useState(initialData?.billDueDate ?? '');
-  const [opNumber, setOpNumber] = useState(initialData?.opNumber ?? defaultOpNum);
+  const [opNumber, setOpNumber] = useState(initialData?.opNumber ?? '');
   const [counterparty, setCounterparty] = useState(initialData?.counterparty || '');
-  const [operationType, setOperationType] = useState<TransactionSubmitData['operationType']>(
-    initialData?.operationType || 'venta'
-  );
+  const [operationType, setOperationType] = useState<TransactionSubmitData['operationType']>(initialOpType);
   const [paymentCondition, setPaymentCondition] = useState<'contado' | 'cta_cte'>(
     initialData?.paymentCondition || 'contado'
   );
+  const [installments, setInstallments] = useState<number>(initialData?.installments || 1);
+  const [selectedCardId, setSelectedCardId] = useState<string>(initialData?.cardId || '');
 
   const [linkedExpenseId, setLinkedExpenseId] = useState<string>(initialData?.linkedExpenseId || '');
   const [linkedVentureId, setLinkedVentureId] = useState<string>(initialData?.linkedVentureId || '');
@@ -138,16 +144,21 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      const nextDirection: 'income' | 'expense' = initialData?.direction || 'expense';
+      const nextOpType: TransactionSubmitData['operationType'] =
+        initialData?.operationType || (nextDirection === 'income' ? 'venta' : 'compra');
       setDescription(initialData?.description || '');
       setAmount(initialData?.amount || 0);
-      setDirection(initialData?.direction || 'income');
+      setDirection(nextDirection);
       setPaymentMethod(receiptDraft ? '' : initialData?.paymentMethod || defaultMethodId);
       setOccurredOn(initialData?.occurredOn ?? argentinaDate());
       setBillDueDate(initialData?.billDueDate ?? '');
-      setOpNumber(initialData?.opNumber ?? `OP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`);
+      setOpNumber(initialData?.opNumber ?? '');
       setCounterparty(initialData?.counterparty || '');
-      setOperationType(initialData?.operationType || 'venta');
+      setOperationType(nextOpType);
       setPaymentCondition(initialData?.paymentCondition || 'contado');
+      setInstallments(initialData?.installments || 1);
+      setSelectedCardId(initialData?.cardId || cards.find(c => c.active !== false)?.id || '');
       setLinkedExpenseId(initialData?.linkedExpenseId || '');
       setLinkedVentureId(initialData?.linkedVentureId || '');
       setSettlesTransactionId(initialData?.settlesTransactionId || '');
@@ -158,7 +169,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setPurchaseItems(initialData?.purchaseItems ?? []);
       setShowAdvanced(Boolean(receiptDraft || (initialData?.purchaseItems && initialData.purchaseItems.length > 0)));
     }
-  }, [isOpen, initialData, defaultMethodId, receiptDraft]);
+  }, [isOpen, initialData, defaultMethodId, receiptDraft, cards]);
 
   const handleOperationTypeChange = (type: TransactionSubmitData['operationType']) => {
     setOperationType(type);
@@ -217,18 +228,34 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       searchText: `${tx.description} ${tx.occurredOn}`
     })), [transactions, operationType, initialData?.id]);
   const requiresClassification = !['cobro', 'pago', 'pago_tarjeta'].includes(operationType);
-  const classificationOptions = accounts
+  const matchingClassificationAccounts = accounts
     .filter(account => !account.isArchived &&
       (account.kind === direction || (operationType === 'compra' && account.kind === 'asset' &&
         (account.code.startsWith('1.2.01.') || account.code.startsWith('1.1.05.')))) &&
-      account.nature === (direction === 'income' ? 'credit' : 'debit'))
-    .map(account => ({
-      id: String(account.id),
-      label: `${account.code} · ${account.name}`,
-      detail: account.kind === 'asset' ? 'Bien capitalizable' : direction === 'income' ? 'Ingreso' : 'Gasto'
-    }));
+      account.nature === (direction === 'income' ? 'credit' : 'debit'));
+
+  const classificationOptions = matchingClassificationAccounts.map(account => ({
+    id: String(account.id),
+    label: account.name,
+    detail: `${account.code} · ${account.kind === 'asset' ? 'Bien capitalizable' : direction === 'income' ? 'Ingreso' : 'Gasto'}`,
+    searchText: `${account.code} ${account.name}`
+  }));
+
+  const selectedMethodObj = activeMethods.find(pm => pm.id === paymentMethod);
 
   if (!isOpen) return null;
+
+  const findBestClassificationId = (hintText: string, dir: 'income' | 'expense'): string => {
+    const candidates = accounts.filter(account => !account.isArchived &&
+      account.kind === dir && account.nature === (dir === 'income' ? 'credit' : 'debit'));
+    if (candidates.length === 0) return '';
+    const words = hintText.toLowerCase().split(/[\s,&/-]+/).filter(w => w.length >= 3);
+    const matched = candidates.find(acc => {
+      const nameLower = acc.name.toLowerCase();
+      return words.some(w => nameLower.includes(w));
+    });
+    return String((matched || candidates[0]).id);
+  };
 
   // Selección de egreso vinculado
   const handleSelectExpense = (id: string) => {
@@ -240,6 +267,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setDescription(found.concept);
       if (!amount || amount === 0) {
         setAmount(found.baseMonthlyAmount);
+      }
+      if (!classificationAccountId) {
+        const autoAccId = findBestClassificationId(`${found.category} ${found.concept}`, 'expense');
+        if (autoAccId) setClassificationAccountId(autoAccId);
       }
     }
   };
@@ -254,6 +285,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setDescription(found.projectName);
       if (!amount || amount === 0) {
         setAmount(found.baseMonthlyAmount);
+      }
+      if (!classificationAccountId) {
+        const autoAccId = findBestClassificationId(`${found.category || ''} ${found.projectName}`, 'income');
+        if (autoAccId) setClassificationAccountId(autoAccId);
       }
     }
   };
@@ -292,8 +327,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setSubmitError('Revisá la fecha de vencimiento.');
       return;
     }
-    if (!description.trim() || !counterparty.trim() || !opNumber.trim()) {
-      setSubmitError('Completá concepto, contraparte y número de operación.');
+    const finalOpNumber = opNumber.trim() || `OP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const isSettlement = ['cobro', 'pago'].includes(operationType);
+    const finalCounterparty = counterparty.trim() || (isSettlement ? '' : 'Varios');
+    if (!description.trim() || !finalCounterparty) {
+      setSubmitError(isSettlement ? 'Completá concepto y contraparte de la operación.' : 'Completá en qué gastaste o el concepto del ingreso.');
       return;
     }
     if (['cobro', 'pago'].includes(operationType) && !settlesTransactionId) {
@@ -301,7 +339,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       return;
     }
     if (requiresClassification && !classificationAccountId) {
-      setSubmitError('Seleccioná la cuenta contable del ingreso o gasto.');
+      setSubmitError('Elegí una categoría para clasificar el movimiento.');
       return;
     }
     if (operationType !== 'compra' && purchaseItems.length) {
@@ -322,8 +360,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       paymentMethod: paymentCondition === 'contado' ? paymentMethod : 'cta_cte',
       occurredOn,
       accrualType: calculatedAccrualType,
-      opNumber: opNumber.trim(),
-      counterparty: counterparty.trim(),
+      opNumber: finalOpNumber,
+      counterparty: finalCounterparty,
       operationType,
       paymentCondition,
       linkedExpenseId: linkedExpenseId && linkedExpenseId !== 'otro' ? linkedExpenseId : undefined,
@@ -332,6 +370,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       requestId,
       classificationAccountId: requiresClassification ? Number(classificationAccountId) : null,
       purchaseItems: validatedItems,
+      ...(selectedMethodObj?.type === 'card' && direction === 'expense' && paymentCondition === 'contado'
+        ? { installments, cardId: selectedCardId || undefined }
+        : {}),
       ...(operationType === 'compra' && paymentCondition === 'cta_cte' ? {
         billDueDate: billDueDate || null,
         billScheduleRevision: initialData?.billScheduleRevision ?? 0
@@ -357,9 +398,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-[#172033] dark:text-white flex items-center gap-2 flex-wrap">
                 <span className="truncate">
-                  {mode === 'nuevo' && 'Registrar Operación Contable'}
-                  {mode === 'editar' && 'Editar Operación Contable'}
-                  {mode === 'ver' && 'Ver Detalle de Operación'}
+                  {mode === 'nuevo' && 'Nuevo Movimiento'}
+                  {mode === 'editar' && 'Editar Movimiento'}
+                  {mode === 'ver' && 'Detalle del Movimiento'}
                 </span>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                   direction === 'income'
@@ -370,7 +411,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </span>
               </h2>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                Imputación en partida doble; los presupuestos permanecen separados
+                Actualiza tus saldos automáticamente
               </p>
             </div>
           </div>
@@ -468,11 +509,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-[11px] font-bold text-gray-700 dark:text-gray-300 mb-1">
-                {direction === 'expense' ? 'Comercio / Lugar / Proveedor *' : 'Cliente / Pagador / Origen *'}
+                {direction === 'expense' ? 'Comercio / Lugar (opcional)' : 'Origen / Pagador (opcional)'}
               </label>
               <input
                 type="text"
-                required
                 disabled={mode === 'ver' || (['cobro', 'pago'].includes(operationType) && !!settlesTransactionId)}
                 value={counterparty}
                 onChange={(e) => setCounterparty(e.target.value)}
@@ -514,7 +554,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 >
                   {activeMethods.filter(pm => pm.type !== 'card' || ['compra', 'alquiler_perdido'].includes(operationType)).map((pm) => (
                     <option key={pm.id} value={pm.id}>
-                      {pm.name}{pm.accountCode ? ` · ${pm.accountCode}` : ''}
+                      {pm.name}
                     </option>
                   ))}
                 </SearchableSelect>
@@ -546,7 +586,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             {requiresClassification && (
               <div>
                 <label htmlFor="transaction-classification" className="mb-1 block text-[11px] font-bold text-gray-700 dark:text-gray-300">
-                  Categoría contable *
+                  Categoría *
                 </label>
                 <SearchableStructureSelect
                   id="transaction-classification"
@@ -554,13 +594,62 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   options={classificationOptions}
                   onChange={setClassificationAccountId}
                   placeholder={direction === 'expense' ? 'Elegí el rubro (Alimentos, Servicios, etc.)' : 'Elegí el rubro de ingreso'}
-                  emptyLabel="No hay cuentas de resultado disponibles."
+                  emptyLabel="No hay categorías disponibles."
                   disabled={mode === 'ver'}
                   accent={direction === 'income' ? 'emerald' : 'rose'}
                 />
               </div>
             )}
           </div>
+
+          {mode === 'nuevo' && direction === 'expense' && paymentCondition === 'contado' && selectedMethodObj?.type === 'card' && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                  Cuotas con tarjeta
+                </span>
+                {amount > 0 && (
+                  <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                    {installments} {installments === 1 ? 'pago' : 'cuotas'} de{' '}
+                    {Money.fromAmount(Math.round((amount / installments) * 100) / 100).toFormattedString()}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {[1, 3, 6, 12].map(qty => (
+                  <button
+                    key={qty}
+                    type="button"
+                    onClick={() => setInstallments(qty)}
+                    className={`rounded-lg py-1.5 text-xs font-bold border transition-colors ${
+                      installments === qty
+                        ? 'bg-amber-600 text-white border-transparent'
+                        : 'bg-white dark:bg-[#1E293B] border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300'
+                    }`}
+                  >
+                    {qty === 1 ? '1 pago' : `${qty} cuotas`}
+                  </button>
+                ))}
+              </div>
+              {cards.length > 0 && (
+                <div>
+                  <label htmlFor="transaction-card-select" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    Tarjeta específica
+                  </label>
+                  <select
+                    id="transaction-card-select"
+                    value={selectedCardId}
+                    onChange={(e) => setSelectedCardId(e.target.value)}
+                    className="w-full border border-gray-300 dark:border-gray-700 rounded-xl p-2 bg-white dark:bg-[#1E293B] text-gray-900 dark:text-white text-xs font-medium"
+                  >
+                    {cards.filter(c => c.active !== false).map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
 
           {operationType === 'compra' && paymentCondition === 'cta_cte' && <div>
             <label className="block text-[11px] font-bold text-gray-700 dark:text-gray-300 mb-1" htmlFor="bill-due-date">
@@ -570,7 +659,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               value={billDueDate} onChange={event => setBillDueDate(event.target.value)}
               className="w-full border border-gray-300 dark:border-gray-700 rounded-xl p-2.5 outline-none bg-white dark:bg-[#1E293B] text-gray-900 dark:text-white font-mono" />
             <p id="bill-due-date-help" className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
-              Revisá la fecha leída. Si queda vacía, no habrá aviso de esta factura en Inicio.
+              Revisá la fecha leída para recordarla en Tarjetas y Vencimientos.
             </p>
           </div>}
 
@@ -583,7 +672,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             >
               <span className="flex items-center gap-2">
                 <span>⚙️ Opciones avanzadas y comprobante</span>
-                {(opNumber !== defaultOpNum || linkedExpenseId || linkedVentureId || settlesTransactionId || purchaseItems.length > 0) && (
+                {(Boolean(opNumber.trim()) || linkedExpenseId || linkedVentureId || settlesTransactionId || purchaseItems.length > 0) && (
                   <span className="w-2 h-2 rounded-full bg-[#0088FF]" />
                 )}
               </span>

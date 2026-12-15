@@ -15,7 +15,7 @@ import {
 } from '../../../domain/shared/PeriodFilter';
 import type { TransactionItem } from '../TransactionsPanel';
 import { PeriodFilterBar } from './PeriodFilterBar';
-import { SiteColumn, SiteSortableTable, formatArs } from './SitePrimitives';
+import { SiteColumn, SiteSortableTable, formatArs, formatUsd } from './SitePrimitives';
 
 interface DiarioViewProps {
   book: DiarioBookId;
@@ -24,6 +24,8 @@ interface DiarioViewProps {
   onApplyPeriod: (next: PeriodFilterState) => void;
   onNewTransaction: () => void;
   onOpenAdjustment: () => void;
+  onOpenTransfer?: () => void;
+  onOpenUsdExchange?: () => void;
   onViewTransaction: (tx: TransactionItem) => void;
   onEditTransaction: (tx: TransactionItem) => void;
   onDeleteTransaction: (txId: string) => void;
@@ -38,6 +40,8 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   onApplyPeriod,
   onNewTransaction,
   onOpenAdjustment,
+  onOpenTransfer,
+  onOpenUsdExchange,
   onViewTransaction,
   onEditTransaction,
   onDeleteTransaction,
@@ -46,6 +50,8 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   const [inspectEntry, setInspectEntry] = useState<DomJournalEntryDTO | null>(null);
   const bookMeta = DIARIO_BOOKS.find((b) => b.id === book) ?? DIARIO_BOOKS[0];
   const periodInfo = useMemo(() => resolvePeriodRange(periodFilter), [periodFilter]);
+  const isUsdBook = book === 'bancos-usd' || book === 'tarjetas-usd' || book === 'egresos-usd';
+  const formatBookAmount = isUsdBook ? formatUsd : formatArs;
 
   const txById = useMemo(
     () => new Map(dataset.transactions.map((tx) => [tx.id, tx])),
@@ -103,21 +109,21 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
       label: 'Debe',
       align: 'right',
       sortValue: (r) => r.debit,
-      render: (r) => <span className="text-[var(--green)]">{r.debit ? formatArs(r.debit) : '—'}</span>,
+      render: (r) => <span className="text-[var(--green)]">{r.debit ? formatBookAmount(r.debit) : '—'}</span>,
     },
     {
       key: 'credit',
       label: 'Haber',
       align: 'right',
       sortValue: (r) => r.credit,
-      render: (r) => <span className="text-[var(--red)]">{r.credit ? formatArs(r.credit) : '—'}</span>,
+      render: (r) => <span className="text-[var(--red)]">{r.credit ? formatBookAmount(r.credit) : '—'}</span>,
     },
     {
       key: 'balance',
       label: 'Saldo',
       align: 'right',
       sortValue: (r) => r.balance,
-      render: (r) => <span className="font-medium">{formatArs(r.balance)}</span>,
+      render: (r) => <span className="font-medium">{formatBookAmount(r.balance)}</span>,
     },
     {
       key: 'actions',
@@ -185,6 +191,24 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenTransfer && (
+            <button
+              type="button"
+              onClick={onOpenTransfer}
+              className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+            >
+              Transferir
+            </button>
+          )}
+          {onOpenUsdExchange && (
+            <button
+              type="button"
+              onClick={onOpenUsdExchange}
+              className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+            >
+              USD
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenAdjustment}

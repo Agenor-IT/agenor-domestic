@@ -25,13 +25,25 @@ interface AdjustmentModalProps {
 
 const ADJUSTABLE_COMPONENTS = [
   // SITUACIÓN PATRIMONIAL
-  { key: 'bank_available', label: 'Billeteras / Naranja X', section: 'balance' },
-  { key: 'bank_accounts', label: 'Cuentas bancarias', section: 'balance' },
-  { key: 'cash_available', label: 'Disponible en Efectivo', section: 'balance' },
-  { key: 'receivables', label: 'Cuentas por Cobrar', section: 'balance' },
-  { key: 'payables', label: 'Proveedores comerciales', section: 'balance' },
-  { key: 'card_installments', label: 'Deuda de tarjetas', section: 'balance' },
+  { key: 'bank_available', label: 'Billeteras / Naranja X', section: 'balance', isDebit: true },
+  { key: 'bank_accounts', label: 'Cuentas bancarias', section: 'balance', isDebit: true },
+  { key: 'cash_available', label: 'Disponible en Efectivo', section: 'balance', isDebit: true },
+  { key: 'receivables', label: 'Cuentas por Cobrar', section: 'balance', isDebit: true },
+  { key: 'payables', label: 'Proveedores comerciales', section: 'balance', isDebit: false },
+  { key: 'card_installments', label: 'Deuda de tarjetas', section: 'balance', isDebit: false },
 ];
+
+const KIND_LABELS_ES: Record<string, string> = {
+  asset: 'Activo',
+  cash: 'Efectivo',
+  bank: 'Banco',
+  wallet: 'Billetera',
+  liability: 'Pasivo',
+  card: 'Tarjeta',
+  equity: 'Patrimonio',
+  income: 'Ingreso',
+  expense: 'Gasto',
+};
 
 export const AdjustmentModal: React.FC<AdjustmentModalProps> = ({
   isOpen,
@@ -52,19 +64,33 @@ export const AdjustmentModal: React.FC<AdjustmentModalProps> = ({
 
   const currentComp = ADJUSTABLE_COMPONENTS.find(c => c.key === selectedKey) || ADJUSTABLE_COMPONENTS[0];
 
+  const resolveAutoContraAccountId = (): number | undefined => {
+    const live = liveValues[currentComp.key] ?? 0;
+    const delta = adjustmentType === 'set_balance'
+      ? amount - live
+      : adjustmentType === 'increase' ? amount : -amount;
+    const favorable = currentComp.isDebit ? delta > 0 : delta < 0;
+    const preferredCode = favorable ? '4.2.01.01' : '5.2.01.01';
+    const found =
+      accounts.find(a => !a.isArchived && a.code === preferredCode) ||
+      accounts.find(a => !a.isArchived && a.code === '3.1.01.01');
+    return found?.id;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!Number.isFinite(amount) || amount < 0 ||
-        Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001 || !reason.trim()) {
-      setErrorMsg('Ingresá un importe válido y el motivo del ajuste.');
+        Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) {
+      setErrorMsg('Ingresá un importe válido.');
       return;
     }
     if (liveValues[currentComp.key] === undefined) {
       setErrorMsg('No se pudo verificar el saldo de esta cuenta.');
       return;
     }
-    if (!contraAccountId) {
-      setErrorMsg('Elegí una cuenta de contrapartida.');
+    const resolvedContraId = contraAccountId ? Number(contraAccountId) : resolveAutoContraAccountId();
+    if (!resolvedContraId) {
+      setErrorMsg('Elegí una cuenta de contrapartida en Opciones avanzadas.');
       return;
     }
     setSaving(true);
@@ -76,8 +102,8 @@ export const AdjustmentModal: React.FC<AdjustmentModalProps> = ({
         targetSection: currentComp.section as 'balance' | 'results',
         adjustmentType,
         amount,
-        reason: reason.trim(),
-        contraAccountId: Number(contraAccountId)
+        reason: reason.trim() || 'Conciliación de saldo',
+        contraAccountId: resolvedContraId
       });
       onClose();
     } catch (error) {
@@ -97,8 +123,8 @@ export const AdjustmentModal: React.FC<AdjustmentModalProps> = ({
               <SlidersHorizontal className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-gray-900 dark:text-white truncate">Nuevo Ajuste Contable</h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Registrá ambas cuentas y el motivo del ajuste</p>
+              <h3 className="text-sm sm:text-base font-bold text-gray-900 dark:text-white truncate">Corregir Saldo Real</h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Ajustá el saldo actual sin complicaciones</p>
             </div>
           </div>
 
@@ -193,41 +219,44 @@ export const AdjustmentModal: React.FC<AdjustmentModalProps> = ({
                 />
               </div>
 
-              {/* MOTIVO O CONCEPTO DEL AJUSTE */}
-              <div>
-                <label htmlFor="adjustment-counterpart" className="mb-1.5 block text-xs font-bold uppercase text-gray-700 dark:text-gray-300">
-                  Cuenta de contrapartida *
-                </label>
-                <SearchableStructureSelect
-                  id="adjustment-counterpart"
-                  value={contraAccountId}
-                  options={accounts.filter(account => !account.isArchived).map(account => ({
-                    id: String(account.id),
-                    label: `${account.code} · ${account.name}`,
-                    detail: account.kind
-                  }))}
-                  onChange={setContraAccountId}
-                  placeholder="Buscar cuenta por código o nombre"
-                  emptyLabel="No hay cuentas disponibles."
-                  disabled={saving}
-                  accent="emerald"
-                />
-                <p className="mt-1 text-[10px] text-gray-500">Una transferencia o una deuda no se registran como ingreso.</p>
-              </div>
-
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider mb-1.5">
-                  Motivo / Concepto del Ajuste Contable
+                  Motivo (opcional)
                 </label>
                 <input
                   type="text"
-                  required
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="Ej: Reconciliación bancaria, arqueo de caja..."
                   className="w-full p-3 text-xs font-medium border border-gray-300 dark:border-gray-700 rounded-xl bg-white dark:bg-[#1E293B] text-gray-900 dark:text-white focus:ring-2 focus:ring-[#00A86B] outline-none"
                 />
               </div>
+
+              <details className="rounded-xl border border-gray-200 dark:border-gray-800 p-3">
+                <summary className="cursor-pointer text-xs font-bold text-gray-600 dark:text-gray-300">
+                  Opciones contables avanzadas (contrapartida automática por defecto)
+                </summary>
+                <div className="mt-3">
+                  <label htmlFor="adjustment-counterpart" className="mb-1.5 block text-xs font-bold uppercase text-gray-700 dark:text-gray-300">
+                    Cuenta de contrapartida (opcional)
+                  </label>
+                  <SearchableStructureSelect
+                    id="adjustment-counterpart"
+                    value={contraAccountId}
+                    options={accounts.filter(account => !account.isArchived).map(account => ({
+                      id: String(account.id),
+                      label: `${account.code} · ${account.name}`,
+                      detail: KIND_LABELS_ES[account.kind] || account.kind
+                    }))}
+                    onChange={setContraAccountId}
+                    placeholder="Automática (Ajustes por Reconciliación)"
+                    emptyLabel="No hay cuentas disponibles."
+                    disabled={saving}
+                    accent="emerald"
+                  />
+                  <p className="mt-1 text-[10px] text-gray-500">Si se deja vacío, se imputa automáticamente contra Ajustes por Reconciliación.</p>
+                </div>
+              </details>
 
           </div>
           <div className="flex shrink-0 flex-col-reverse gap-2.5 border-t border-gray-100 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] dark:border-gray-800 dark:bg-[#0F172A] sm:flex-row sm:gap-3 sm:px-6 sm:pb-6">
@@ -244,7 +273,7 @@ export const AdjustmentModal: React.FC<AdjustmentModalProps> = ({
                   disabled={saving}
                   className="w-full sm:flex-1 py-3 bg-[#00A86B] hover:bg-[#008f5b] text-white font-bold text-xs rounded-xl transition-all shadow-md cursor-pointer text-center"
                 >
-                  Aplicar Ajuste Contable
+                  {saving ? 'Guardando…' : 'Guardar saldo real'}
                 </button>
           </div>
         </form>

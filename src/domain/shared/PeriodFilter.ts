@@ -1,3 +1,5 @@
+import { argentinaDate } from './argentinaDate';
+
 export type PeriodFilterMode =
   | 'todos'
   | 'dia'
@@ -37,20 +39,21 @@ const SHORT_MONTHS = [
   'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
 ];
 
-export function createDefaultPeriodFilter(now: Date = new Date()): PeriodFilterState {
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  const today = `${year}-${month}-${day}`;
+export function createDefaultPeriodFilter(now?: Date): PeriodFilterState {
+  const today = now
+    ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    : argentinaDate();
+  const [yearStr, month] = today.split('-');
+  const year = Number(yearStr);
   return {
     mode: 'todos',
     fecha: today,
     semana: `${year}-W01`,
-    mesFiltro: `${year}-${month}`,
+    mesFiltro: `${yearStr}-${month}`,
     anio: year,
     trimestre: '1',
     cuatrimestre: '1',
-    desde: `${year}-${month}-01`,
+    desde: `${yearStr}-${month}-01`,
     hasta: today,
   };
 }
@@ -199,4 +202,35 @@ export function generateMonthSequence(startYm: string, count: number): string[] 
     }
   }
   return result;
+}
+
+export function resolveMatrixMonths(
+  filter: PeriodFilterState,
+  defaultStartYm: string,
+  defaultCount: number
+): string[] {
+  if (filter.mode === 'todos') {
+    return generateMonthSequence(defaultStartYm, defaultCount);
+  }
+  const { start, end } = resolvePeriodRange(filter);
+  if (!start || !end) {
+    return generateMonthSequence(defaultStartYm, defaultCount);
+  }
+  const startYm = start.slice(0, 7);
+  const endYm = end.slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(startYm) || !/^\d{4}-\d{2}$/.test(endYm) || startYm > endYm) {
+    return generateMonthSequence(defaultStartYm, defaultCount);
+  }
+  let [year, month] = startYm.split('-').map(Number);
+  const [endYear, endMonth] = endYm.split('-').map(Number);
+  const result: string[] = [];
+  while ((year < endYear || (year === endYear && month <= endMonth)) && result.length < 24) {
+    result.push(`${year}-${String(month).padStart(2, '0')}`);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return result.length > 0 ? result : generateMonthSequence(defaultStartYm, defaultCount);
 }

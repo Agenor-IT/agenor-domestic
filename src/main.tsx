@@ -15,10 +15,15 @@ if ('serviceWorker' in navigator && import.meta.env.DEV) {
   });
 }
 
+window.addEventListener('vite:preloadError', () => {
+  window.location.reload();
+});
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      refetchOnWindowFocus: false,
+      staleTime: 30_000,
+      refetchOnWindowFocus: true,
       retry: 1
     }
   }

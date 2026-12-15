@@ -4,14 +4,17 @@ import { useDomesticVoice } from './presentation/hooks/useDomesticVoice';
 import { BottomNav } from './presentation/components/BottomNav';
 import { ReceiptDraft, receiptTransactionFields } from './domain/receipts/ReceiptDraft';
 import { confirmDomesticAction, DomesticConfirmation } from './presentation/components/DomesticConfirmation';
-import { HomeDueTasksPanel } from './presentation/components/HomeDueTasksPanel';
 import { PageHeader } from './presentation/components/PageHeader';
 import { MainDashboardKPIs } from './presentation/components/MainDashboardKPIs';
 import { SupabaseDomMonthlyCashRepository } from './infrastructure/SupabaseDomMonthlyCashRepository';
 import { SupabaseDomConsumptionRepository } from './infrastructure/SupabaseDomConsumptionRepository';
+import { supabase } from './infrastructure/supabaseClient';
 import type { AdjustmentData } from './presentation/components/AdjustmentModal';
 import type { TransactionSubmitData } from './presentation/components/TransactionModal';
 import type { TransactionItem } from './presentation/components/TransactionsPanel';
+import { QuickTransferModal, QuickTransferData } from './presentation/components/QuickTransferModal';
+import { QuickUsdModal, QuickUsdData } from './presentation/components/QuickUsdModal';
+import type { CardCashPlan } from './domain/cashflow/MonthlyCashPlan';
 
 // Lazy-loaded secondary panels and heavy modals
 const ResumenView = React.lazy(() => import('./presentation/components/site/ResumenView').then(m => ({ default: m.ResumenView })));
@@ -49,7 +52,7 @@ const PanelSkeleton: React.FC = () => (
   </div>
 );
 import { useDarkMode } from './presentation/hooks/useDarkMode';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDomesticVentures } from './presentation/hooks/useDomesticVentures';
 import { SupabaseDomExpenseRepository } from './infrastructure/SupabaseDomExpenseRepository';
 import { DomExpenseDTO } from './domain/expenses/DomExpense';
@@ -63,7 +66,9 @@ import {
   SlidersHorizontal,
   PlusCircle,
   Camera,
-  TrendingUp
+  TrendingUp,
+  ArrowRightLeft,
+  DollarSign
 } from 'lucide-react';
 
 import { ProjectCashFlowUseCase } from './application/ProjectCashFlowUseCase';
@@ -131,7 +136,10 @@ export const App: React.FC = () => {
   const [selectedMethods, setSelectedMethods] = useState<Record<string, PaymentMethodType>>({});
   const [isAdjustmentModalOpen, setIsAdjustmentModalOpen] = useState<boolean>(false);
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState<boolean>(false);
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
+  const [isUsdModalOpen, setIsUsdModalOpen] = useState<boolean>(false);
   const [isRxTModalOpen, setIsRxTModalOpen] = useState<boolean>(false);
+  const queryClient = useQueryClient();
   const receiptInput = useRef<HTMLInputElement>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptDraft, setReceiptDraft] = useState<ReceiptDraft | null>(null);
@@ -204,6 +212,23 @@ export const App: React.FC = () => {
     queryKey: ['domestic', 'cash-snapshot', personaPadreId],
     queryFn: () => monthlyCashRepo.getSnapshot(personaPadreId),
   });
+  const usdRateQuery = useQuery({
+    queryKey: ['domestic', 'usd-rate', personaPadreId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('dom_parameters')
+        .select('param_value')
+        .eq('persona_padre_id', personaPadreId)
+        .eq('param_key', 'usd_exchange_rate')
+        .maybeSingle();
+      if (error || !data?.param_value) return 1550;
+      const raw = typeof data.param_value === 'number'
+        ? data.param_value
+        : Number((data.param_value as { rate?: number })?.rate ?? 1550);
+      return Number.isFinite(raw) && raw > 0 ? raw : 1550;
+    },
+  });
+  const usdExchangeRate = usdRateQuery.data ?? 1550;
 
   const siteDataset = useMemo<DomesticSiteDataset>(() => ({
     accounts: dbAccounts,
@@ -216,6 +241,7 @@ export const App: React.FC = () => {
     fixedAssets: fixedAssetsQuery.data ?? [],
     cashSnapshot: cashSnapshotQuery.data ?? null,
     periodFilter,
+    usdExchangeRate,
   }), [
     dbAccounts,
     transactions,
@@ -227,6 +253,7 @@ export const App: React.FC = () => {
     fixedAssetsQuery.data,
     cashSnapshotQuery.data,
     periodFilter,
+    usdExchangeRate,
   ]);
 
   const refreshAccounts = () => {
@@ -243,12 +270,7 @@ export const App: React.FC = () => {
       .finally(() => setAccountsLoading(false));
   };
 
-  useEffect(() => {
-    refreshAccounts();
-  }, [accountingRepo, personaPadreId]);
-
-  // CARGAR TRANSACCIONES DESDE SUPABASE AL INICIAR
-  useEffect(() => {
+  const reloadTransactions = () => {
     transactionRepo.getTransactionsByTenant(personaPadreId)
       .then(data => {
           const mapped: TransactionItem[] = data.map(item => ({
@@ -276,7 +298,22 @@ export const App: React.FC = () => {
         console.error('Error cargando dom_transactions desde Supabase:', err);
         setTransactionError('No se pudieron cargar las operaciones.');
       });
+  };
 
+  const invalidateAllDomesticQueries = () => {
+    refreshAccounts();
+    reloadTransactions();
+    setAdjustments(prev => ({ ...prev, _refresh: (prev._refresh || 0) + 1 }));
+    void queryClient.invalidateQueries({ queryKey: ['domestic'] });
+  };
+
+  useEffect(() => {
+    refreshAccounts();
+  }, [accountingRepo, personaPadreId]);
+
+  // CARGAR TRANSACCIONES DESDE SUPABASE AL INICIAR
+  useEffect(() => {
+    reloadTransactions();
   }, [transactionRepo, personaPadreId]);
 
   const projectionMonths = INITIAL_MONTHS;
@@ -358,8 +395,7 @@ export const App: React.FC = () => {
     try {
       await transactionRepo.voidTransaction(id, personaPadreId, transaction.revision || 0);
       setTransactions(prev => prev.filter(item => item.id !== id));
-      refreshAccounts();
-      setAdjustments(prev => ({ ...prev, _refresh: (prev._refresh || 0) + 1 }));
+      invalidateAllDomesticQueries();
     } catch (err) {
       setTransactionError(err instanceof Error ? err.message : 'No se pudo anular la operación.');
     }
@@ -518,10 +554,189 @@ export const App: React.FC = () => {
     setTransactions(previous => editingTransaction
       ? previous.map(tx => tx.id === item.id ? item : tx)
       : [item, ...previous]);
-    refreshAccounts();
-    setAdjustments(previous => ({ ...previous, _refresh: (previous._refresh || 0) + 1 }));
+
+    if (!editingTransaction && methodKind === 'card' && data.installments && data.installments > 1) {
+      try {
+        let cardId = data.cardId || cashSnapshotQuery.data?.cards.find(c => c.active !== false)?.id;
+        if (!cardId) {
+          cardId = crypto.randomUUID();
+          await monthlyCashRepo.saveCard(personaPadreId, {
+            id: cardId,
+            name: 'Tarjeta Principal',
+            closingDay: 25,
+            dueDay: 10,
+            active: true,
+          });
+        }
+        const purchaseId = crypto.randomUUID();
+        const { error: purchaseErr } = await supabase.from('dom_card_purchases').insert({
+          id: purchaseId,
+          persona_padre_id: personaPadreId,
+          card_id: cardId,
+          purchase_date: data.occurredOn,
+          description: data.description.trim(),
+          total_amount: data.amount,
+          installments_count: data.installments,
+        });
+        if (!purchaseErr) {
+          const [yStr, mStr] = data.occurredOn.split('-');
+          const startYear = Number(yStr);
+          const startMonth = Number(mStr);
+          const perInstallment = Math.round((data.amount / data.installments) * 100) / 100;
+          const rows = Array.from({ length: data.installments }, (_, idx) => {
+            const d = new Date(Date.UTC(startYear, startMonth - 1 + idx, 15));
+            const ym = d.toISOString().slice(0, 7);
+            const isLast = idx === data.installments! - 1;
+            const instAmount = isLast
+              ? Math.round((data.amount - perInstallment * (data.installments! - 1)) * 100) / 100
+              : perInstallment;
+            return {
+              id: crypto.randomUUID(),
+              persona_padre_id: personaPadreId,
+              purchase_id: purchaseId,
+              installment_number: idx + 1,
+              amount: instAmount,
+              statement_period: ym,
+              status: 'pending',
+            };
+          });
+          await supabase.from('dom_card_installments').insert(rows);
+        }
+      } catch (instErr) {
+        console.warn('Movimiento guardado, pero no se pudo generar el plan de cuotas:', instErr);
+      }
+    }
+
+    invalidateAllDomesticQueries();
     setEditingTransaction(null);
     setTransactionModalMode('nuevo');
+  };
+
+  const saveUsdExchangeRate = async (rate: number) => {
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error('Cotización inválida.');
+    const { data: existing } = await supabase
+      .from('dom_parameters')
+      .select('id')
+      .eq('persona_padre_id', personaPadreId)
+      .eq('param_key', 'usd_exchange_rate')
+      .maybeSingle();
+    if (existing?.id) {
+      const { error } = await supabase
+        .from('dom_parameters')
+        .update({ param_value: { rate }, updated_at: new Date().toISOString() })
+        .eq('id', existing.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await supabase
+        .from('dom_parameters')
+        .insert({
+          persona_padre_id: personaPadreId,
+          param_key: 'usd_exchange_rate',
+          param_value: { rate },
+          description: 'Cotización USD/ARS de referencia',
+        });
+      if (error) throw new Error(error.message);
+    }
+    void queryClient.invalidateQueries({ queryKey: ['domestic', 'usd-rate', personaPadreId] });
+  };
+
+  const handleQuickTransfer = async (data: QuickTransferData) => {
+    const accs = await accountingRepo.getAccounts(personaPadreId);
+    const fromAcc = accs.find(a => a.id === data.fromAccountId && !a.isArchived);
+    const toAcc = accs.find(a => a.id === data.toAccountId && !a.isArchived);
+    if (!fromAcc || !toAcc || fromAcc.id === toAcc.id) {
+      throw new Error('Elegí dos cuentas activas distintas.');
+    }
+    if (fromAcc.currentBalance < data.amount) {
+      throw new Error(`Saldo insuficiente en ${fromAcc.name}.`);
+    }
+    const label = data.note || `Transferencia ${fromAcc.name} -> ${toAcc.name}`;
+    await accountingRepo.recordJournalEntry({
+      personaPadreId,
+      entryDate: data.occurredOn,
+      description: `[Transferencia] ${label}`,
+      referenceId: `TRF-${crypto.randomUUID()}`,
+      lines: [
+        { personaPadreId, accountId: toAcc.id, debit: data.amount, credit: 0, memo: label },
+        { personaPadreId, accountId: fromAcc.id, debit: 0, credit: data.amount, memo: label },
+      ],
+    });
+    invalidateAllDomesticQueries();
+  };
+
+  const handleQuickUsd = async (data: QuickUsdData) => {
+    const accs = await accountingRepo.getAccounts(personaPadreId);
+    const arsAcc = accs.find(a => a.id === data.arsAccountId && !a.isArchived);
+    const usdAcc = accs.find(a => a.code === '1.1.02.03' && !a.isArchived);
+    if (!arsAcc || !usdAcc) {
+      throw new Error('Falta la cuenta de Moneda Extranjera (1.1.02.03) o la cuenta en pesos.');
+    }
+    const arsTotal = Math.round(data.usdAmount * data.exchangeRate * 100) / 100;
+    if (arsTotal <= 0) throw new Error('El importe total debe ser positivo.');
+    if (data.action === 'buy' && arsAcc.currentBalance < arsTotal) {
+      throw new Error(`Saldo insuficiente en ${arsAcc.name}.`);
+    }
+    if (data.action === 'sell' && usdAcc.currentBalance < arsTotal) {
+      throw new Error('Saldo insuficiente en Dólares (USD).');
+    }
+    const desc = `${data.action === 'buy' ? '[Compra USD]' : '[Venta USD]'} USD ${data.usdAmount.toFixed(2)} @ $ ${data.exchangeRate.toFixed(2)}`;
+    const debitId = data.action === 'buy' ? usdAcc.id : arsAcc.id;
+    const creditId = data.action === 'buy' ? arsAcc.id : usdAcc.id;
+    await accountingRepo.recordJournalEntry({
+      personaPadreId,
+      entryDate: data.occurredOn,
+      description: desc,
+      referenceId: `USD-${crypto.randomUUID()}`,
+      lines: [
+        { personaPadreId, accountId: debitId, debit: arsTotal, credit: 0, memo: desc },
+        { personaPadreId, accountId: creditId, debit: 0, credit: arsTotal, memo: desc },
+      ],
+    });
+    try {
+      await saveUsdExchangeRate(data.exchangeRate);
+    } catch {
+      // Non-blocking preference save
+    }
+    invalidateAllDomesticQueries();
+  };
+
+  const handleQuickPayCard = (_plan: CardCashPlan, cardName: string, pendingAmount: number) => {
+    setNewPurchase(false);
+    setReceiptDraft(null);
+    setEditingTransaction(null);
+    setModalInitialData({
+      direction: 'expense',
+      operationType: 'pago_tarjeta',
+      paymentCondition: 'contado',
+      amount: pendingAmount,
+      counterparty: cardName,
+      description: `Pago resumen ${cardName} ${_plan.month}`,
+    });
+    setTransactionModalMode('nuevo');
+    setIsTransactionModalOpen(true);
+  };
+
+  const handleQuickPayExpense = (expense: DomExpenseDTO) => {
+    const words = `${expense.category} ${expense.concept}`.toLowerCase().split(/[\s,&/-]+/).filter(w => w.length >= 3);
+    const expenseAccounts = dbAccounts.filter(a => !a.isArchived && a.kind === 'expense' && a.nature === 'debit');
+    const matched =
+      expenseAccounts.find(a => words.some(w => a.name.toLowerCase().includes(w))) ||
+      expenseAccounts[0];
+    setNewPurchase(true);
+    setReceiptDraft(null);
+    setEditingTransaction(null);
+    setModalInitialData({
+      direction: 'expense',
+      operationType: 'compra',
+      paymentCondition: 'contado',
+      amount: expense.baseMonthlyAmount,
+      counterparty: expense.supplierName,
+      description: expense.concept,
+      linkedExpenseId: expense.id,
+      classificationAccountId: matched?.id ?? null,
+    });
+    setTransactionModalMode('nuevo');
+    setIsTransactionModalOpen(true);
   };
 
   const handleApplyAdjustment = async (data: AdjustmentData) => {
@@ -585,8 +800,7 @@ export const App: React.FC = () => {
 
         console.log('Asiento de ajuste registrado exitosamente en Supabase dom_journal_entries:', entryRef);
       }
-      refreshAccounts();
-      setAdjustments(prev => ({ ...prev, _refresh: (prev._refresh || 0) + 1 }));
+      invalidateAllDomesticQueries();
     } catch (err) {
       console.error('Error al registrar asiento de ajuste en Supabase:', err);
       throw err;
@@ -627,6 +841,7 @@ export const App: React.FC = () => {
           currentTab={currentTab}
           onTabChange={handleTabChange}
           onNewAdjustment={() => setIsAdjustmentModalOpen(true)}
+          onNewTransaction={() => handleOpenNewTransactionModal()}
           onOpenVoice={voice.open}
           voiceActive={voice.active}
           voiceVisible={voice.visible}
@@ -644,6 +859,8 @@ export const App: React.FC = () => {
               onApplyPeriod={setPeriodFilter}
               onNavigate={handleTabChange}
               onNewTransaction={() => handleOpenNewTransactionModal()}
+              onOpenTransfer={() => setIsTransferModalOpen(true)}
+              onOpenUsdExchange={() => setIsUsdModalOpen(true)}
             />
           )}
           {currentTab === 'flujo' && (
@@ -684,13 +901,12 @@ export const App: React.FC = () => {
               onApplyPeriod={setPeriodFilter}
               onNewTransaction={() => handleOpenNewTransactionModal()}
               onOpenAdjustment={() => setIsAdjustmentModalOpen(true)}
+              onOpenTransfer={() => setIsTransferModalOpen(true)}
+              onOpenUsdExchange={() => setIsUsdModalOpen(true)}
               onViewTransaction={handleOpenViewTransactionModal}
               onEditTransaction={handleOpenEditTransactionModal}
               onDeleteTransaction={handleDeleteTransaction}
             />
-          )}
-          {currentTab === 'dashboard' && (
-            <HomeDueTasksPanel onOpenExpenses={() => handleTabChange('egresos')} refreshKey={adjustments._refresh || 0} />
           )}
           {currentTab === 'deudas' && <DebtsPage key={personaPadreId} personaPadreId={personaPadreId} />}
           {currentTab === 'acreedores' && <CreditorsPage key={personaPadreId} tenant={personaPadreId} />}
@@ -708,6 +924,22 @@ export const App: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button type="button" onClick={openReceiptCamera} className="flex items-center gap-2 rounded-xl bg-[#0088FF] px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-600 transition-colors">
                       <Camera className="h-4 w-4" /> Fotografiar comprobante
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsTransferModalOpen(true)}
+                      className="flex items-center gap-2 bg-gray-100 dark:bg-[#1E293B] hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-100 text-xs md:text-sm font-bold px-3.5 py-2.5 rounded-xl transition-colors"
+                    >
+                      <ArrowRightLeft className="w-4 h-4 shrink-0" />
+                      <span>Transferir</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsUsdModalOpen(true)}
+                      className="flex items-center gap-2 bg-gray-100 dark:bg-[#1E293B] hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-100 text-xs md:text-sm font-bold px-3.5 py-2.5 rounded-xl transition-colors"
+                    >
+                      <DollarSign className="w-4 h-4 shrink-0" />
+                      <span>USD</span>
                     </button>
                     <button
                       onClick={handleOpenNewTransactionModal}
@@ -803,6 +1035,8 @@ export const App: React.FC = () => {
                   repository={monthlyCashRepo}
                   cardDebt={accountsLoading || accountsError ? null : cardDebt}
                   onTransactions={() => handleTabChange('transacciones')}
+                  onQuickPayCard={handleQuickPayCard}
+                  onSnapshotChange={invalidateAllDomesticQueries}
                 />
               )}
 
@@ -814,7 +1048,10 @@ export const App: React.FC = () => {
 
               {plannerView === 'presupuesto' && (
                 <div className="space-y-8">
-                  <ExpensesPanel />
+                  <ExpensesPanel
+                    onExpensesChange={invalidateAllDomesticQueries}
+                    onQuickPayExpense={handleQuickPayExpense}
+                  />
                   <VenturesPanel key={personaPadreId} />
                 </div>
               )}
@@ -959,7 +1196,11 @@ export const App: React.FC = () => {
               )}
 
               {accountingView === 'parametros' && (
-                <ParametersPanel paymentMethods={paymentMethods} />
+                <ParametersPanel
+                  paymentMethods={paymentMethods}
+                  usdExchangeRate={usdExchangeRate}
+                  onSaveUsdRate={saveUsdExchangeRate}
+                />
               )}
             </div>
           )}
@@ -983,8 +1224,26 @@ export const App: React.FC = () => {
             paymentMethods={paymentMethods}
             accounts={dbAccounts}
             transactions={transactions}
+            cards={cashSnapshotQuery.data?.cards ?? []}
             initialData={receiptFields ?? (editingTransaction ? (editingTransaction as Partial<TransactionSubmitData>) : (modalInitialData ?? purchaseDefaults))}
             receiptDraft={receiptDraft ?? undefined}
+          />
+        )}
+        {isTransferModalOpen && (
+          <QuickTransferModal
+            isOpen={isTransferModalOpen}
+            onClose={() => setIsTransferModalOpen(false)}
+            accounts={dbAccounts}
+            onSubmit={handleQuickTransfer}
+          />
+        )}
+        {isUsdModalOpen && (
+          <QuickUsdModal
+            isOpen={isUsdModalOpen}
+            onClose={() => setIsUsdModalOpen(false)}
+            accounts={dbAccounts}
+            defaultRate={usdExchangeRate}
+            onSubmit={handleQuickUsd}
           />
         )}
         {isAdjustmentModalOpen && (
@@ -1010,7 +1269,7 @@ export const App: React.FC = () => {
             accounts={dbAccounts}
             onSuccess={() => {
               setIsRxTModalOpen(false);
-              refreshAccounts();
+              invalidateAllDomesticQueries();
             }}
           />
         )}

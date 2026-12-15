@@ -3,7 +3,8 @@ import {
   DomesticSiteDataset,
   selectFlowProjection,
 } from '../../../application/site/SiteAnalyticsSelectors';
-import { PeriodFilterState, formatMonthLabel } from '../../../domain/shared/PeriodFilter';
+import { PeriodFilterState, formatMonthLabel, resolveMatrixMonths } from '../../../domain/shared/PeriodFilter';
+import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import { SiteDetailsAccordion, formatArs, formatUsd } from './SitePrimitives';
 
@@ -22,9 +23,10 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [notesQuery, setNotesQuery] = useState('');
-  const startYm = new Date().toISOString().slice(0, 7);
+  const startYm = argentinaDate().slice(0, 7);
+  const matrixMonths = useMemo(() => resolveMatrixMonths(periodFilter, startYm, 12), [periodFilter, startYm]);
 
-  const flow = useMemo(() => selectFlowProjection(dataset, startYm), [dataset, startYm]);
+  const flow = useMemo(() => selectFlowProjection(dataset, startYm, matrixMonths), [dataset, startYm, matrixMonths]);
   const q = searchQuery.trim().toLowerCase();
 
   const arsRows = useMemo(
