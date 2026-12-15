@@ -1,0 +1,593 @@
+import { DomAccountDTO, DomJournalEntryDTO } from '../../domain/repositories/IAccountingRepository';
+import { TransactionItem } from '../../presentation/components/TransactionsPanel';
+import { DomVentureDTO } from '../../domain/ventures/DomVenture';
+import { DomExpenseDTO } from '../../domain/expenses/DomExpense';
+import { Debt } from '../../../deudas/domain/debt';
+import { Creditor } from '../../../acreedores/domain/creditor';
+import { DomFixedAssetDTO } from '../../domain/assets/DomFixedAsset';
+import { MonthlyCashSnapshot, cardPlanAmounts, pendingBillAmount } from '../../domain/cashflow/MonthlyCashPlan';
+import {
+  PeriodFilterState,
+  formatMonthLabel,
+  generateMonthSequence,
+  isDateInPeriod,
+} from '../../domain/shared/PeriodFilter';
+
+export type DiarioBookId =
+  | 'caja'
+  | 'bancos'
+  | 'bancos-usd'
+  | 'tarjetas'
+  | 'tarjetas-usd'
+  | 'ingresos'
+  | 'egresos'
+  | 'egresos-usd'
+  | 'deudas'
+  | 'creditos';
+
+export const DIARIO_BOOKS: { id: DiarioBookId; label: string }[] = [
+  { id: 'caja', label: 'Caja' },
+  { id: 'bancos', label: 'Bancos' },
+  { id: 'bancos-usd', label: 'Bancos en dólares' },
+  { id: 'tarjetas', label: 'Tarjetas' },
+  { id: 'tarjetas-usd', label: 'Tarjetas en dólares' },
+  { id: 'ingresos', label: 'Ingresos' },
+  { id: 'egresos', label: 'Egresos' },
+  { id: 'egresos-usd', label: 'Egresos en dólares' },
+  { id: 'deudas', label: 'Deudas' },
+  { id: 'creditos', label: 'Créditos' },
+];
+
+export interface DomesticSiteDataset {
+  accounts: DomAccountDTO[];
+  transactions: TransactionItem[];
+  journalEntries: DomJournalEntryDTO[];
+  ventures: DomVentureDTO[];
+  expenses: DomExpenseDTO[];
+  debts: Debt[];
+  creditors: Creditor[];
+  fixedAssets: DomFixedAssetDTO[];
+  cashSnapshot: MonthlyCashSnapshot | null;
+  periodFilter: PeriodFilterState;
+  usdExchangeRate?: number;
+}
+
+export interface LedgerRow {
+  id: string;
+  date: string;
+  concept: string;
+  account: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  transactionId?: string;
+}
+
+export interface ProviderSummaryRow {
+  name: string;
+  movements: number;
+  expensesArs: number;
+  expensesUsd: number;
+  lastDate: string;
+  identification: 'Identificado' | 'Por identificar';
+}
+
+export interface CategoryBarItem {
+  name: string;
+  amount: number;
+  percent: number;
+}
+
+const SHORT_MON = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+function toLegacyMonthKey(ym: string): string {
+  const [y, m] = ym.split('-');
+  const idx = Number(m) - 1;
+  if (idx < 0 || idx > 11) return ym;
+  return `${SHORT_MON[idx]}-${y.slice(-2)}`;
+}
+
+export function getProjectionAmount(
+  projections: Record<string, number> | undefined,
+  baseMonthlyAmount: number,
+  ym: string
+): number {
+  if (!projections) return baseMonthlyAmount;
+  if (typeof projections[ym] === 'number') return projections[ym];
+  const legacy = toLegacyMonthKey(ym);
+  if (typeof projections[legacy] === 'number') return projections[legacy];
+  return baseMonthlyAmount;
+}
+
+function isUsdAccount(acc?: DomAccountDTO): boolean {
+  if (!acc) return false;
+  if (acc.code === '1.1.02.03' || acc.code === '1.1.04.01') return true;
+  const lower = acc.name.toLowerCase();
+  return lower.includes('dólar') || lower.includes('dolar') || lower.includes('usd');
+}
+
+function isTaxOrPerception(label: string): boolean {
+  const lower = label.toLowerCase();
+  return (
+    lower.includes('impuesto') ||
+    lower.includes('iva') ||
+    lower.includes('percepción') ||
+    lower.includes('percepcion') ||
+    lower.includes('arca') ||
+    lower.includes('afip') ||
+    lower.includes('iibb') ||
+    lower.includes('monotributo') ||
+    lower.includes('rg ')
+  );
+}
+
+export function computeAccountBalances(
+  accounts: DomAccountDTO[],
+  entries: DomJournalEntryDTO[]
+): Map<number, number> {
+  const balances = new Map<number, number>();
+  const accountMap = new Map<number, DomAccountDTO>();
+  accounts.forEach((a) => {
+    accountMap.set(a.id, a);
+    balances.set(a.id, 0);
+  });
+
+  for (const entry of entries) {
+    for (const line of entry.lines) {
+      const acc = accountMap.get(line.accountId);
+      if (!acc) continue;
+      const prev = balances.get(acc.id) ?? 0;
+      const isDebitNormal = acc.kind === 'asset' || acc.kind === 'expense';
+      const delta = isDebitNormal ? line.debit - line.credit : line.credit - line.debit;
+      balances.set(acc.id, prev + delta);
+    }
+  }
+  return balances;
+}
+
+export function selectResumenData(data: DomesticSiteDataset) {
+  const balances = computeAccountBalances(data.accounts, data.journalEntries);
+  const accountById = new Map(data.accounts.map((a) => [a.id, a]));
+
+  // Liquidity balances
+  let disponibleArs = 0;
+  let disponibleUsd = 0;
+  const accountLiquidity: { name: string; code: string; balanceArs: number; balanceUsd: number }[] = [];
+
+  for (const acc of data.accounts) {
+    if (acc.isArchived) continue;
+    const bal = balances.get(acc.id) ?? 0;
+    if (acc.code.startsWith('1.1.01.') || acc.code === '1.1.02.01' || acc.code === '1.1.02.02') {
+      disponibleArs += bal;
+      accountLiquidity.push({ name: acc.name, code: acc.code, balanceArs: bal, balanceUsd: 0 });
+    } else if (isUsdAccount(acc)) {
+      disponibleUsd += bal;
+      accountLiquidity.push({ name: acc.name, code: acc.code, balanceArs: 0, balanceUsd: bal });
+    }
+  }
+
+  // Fallback if journal lines aren't loaded yet: derive liquid balance from transactions
+  if (data.journalEntries.length === 0 && data.transactions.length > 0) {
+    disponibleArs = data.transactions.reduce((sum, tx) => {
+      if (tx.paymentCondition === 'cta_cte') return sum;
+      return sum + (tx.direction === 'income' ? tx.amount : -tx.amount);
+    }, 0);
+  }
+
+  // Period transactions
+  const periodTxs = data.transactions.filter((tx) => isDateInPeriod(tx.occurredOn, data.periodFilter));
+  const incomeTxs = periodTxs.filter(
+    (tx) => tx.direction === 'income' && tx.operationType !== 'cobro'
+  );
+  const expenseTxs = periodTxs.filter(
+    (tx) => tx.direction === 'expense' && tx.operationType !== 'pago' && tx.operationType !== 'pago_tarjeta'
+  );
+
+  const ingresosPeriodo = incomeTxs.reduce((s, t) => s + t.amount, 0);
+  const gastosPeriodo = expenseTxs.reduce((s, t) => s + t.amount, 0);
+  const resultadoPeriodo = ingresosPeriodo - gastosPeriodo;
+
+  // Upcoming 12m card + debt installments
+  const cardUpcoming = (data.cashSnapshot?.plans ?? []).reduce((sum, plan) => {
+    const amounts = cardPlanAmounts(plan, data.cashSnapshot?.payments ?? []);
+    return sum + amounts.outstanding.toAmount();
+  }, 0);
+  const billsUpcoming = (data.cashSnapshot?.bills ?? []).reduce(
+    (sum, b) => sum + pendingBillAmount(b).toAmount(),
+    0
+  );
+  const totalDebtBalance = data.debts.reduce((sum, d) => sum + (d.balance || 0), 0);
+  const cuotasProximas = cardUpcoming + billsUpcoming + totalDebtBalance;
+
+  // Monthly evolution (last 3 / up to 6 months with activity)
+  const monthBuckets = new Map<string, { income: number; expense: number }>();
+  for (const tx of data.transactions) {
+    const ym = tx.occurredOn?.slice(0, 7);
+    if (!ym) continue;
+    const bucket = monthBuckets.get(ym) ?? { income: 0, expense: 0 };
+    if (tx.direction === 'income' && tx.operationType !== 'cobro') bucket.income += tx.amount;
+    if (tx.direction === 'expense' && tx.operationType !== 'pago' && tx.operationType !== 'pago_tarjeta') {
+      bucket.expense += tx.amount;
+    }
+    monthBuckets.set(ym, bucket);
+  }
+  const monthlyEvolution = [...monthBuckets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-6)
+    .map(([ym, vals]) => ({
+      ym,
+      label: formatMonthLabel(ym, 'short'),
+      income: vals.income,
+      expense: vals.expense,
+    }));
+
+  // Top categories (incomes & expenses)
+  const buildTopCategories = (list: TransactionItem[], total: number): CategoryBarItem[] => {
+    const map = new Map<string, number>();
+    for (const tx of list) {
+      const acc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
+      const cat = acc?.name || tx.operationType || 'Sin categoría';
+      map.set(cat, (map.get(cat) ?? 0) + tx.amount);
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([name, amount]) => ({
+        name,
+        amount,
+        percent: total > 0 ? Math.min(100, (amount / total) * 100) : 0,
+      }));
+  };
+
+  // Net worth
+  const receivables = data.accounts
+    .filter((a) => a.code.startsWith('1.1.03.'))
+    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const fixedAssetsNet = data.fixedAssets.reduce(
+    (s, f) => s + Math.max(0, f.acquisitionCost - f.accumulatedDepreciation),
+    0
+  );
+  const liabilities = data.accounts
+    .filter((a) => a.kind === 'liability')
+    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const patrimonioNeto = disponibleArs + receivables + fixedAssetsNet - Math.max(liabilities, totalDebtBalance);
+
+  // Providers aggregation
+  const providerMap = new Map<string, ProviderSummaryRow>();
+  for (const tx of data.transactions) {
+    if (tx.direction !== 'expense') continue;
+    const rawName = (tx.counterparty || '').trim();
+    const isIdentified = rawName.length > 0 && rawName.toLowerCase() !== 'consumidor final' && rawName.toLowerCase() !== 'varios';
+    const key = isIdentified ? rawName : 'Por identificar';
+    const current = providerMap.get(key) ?? {
+      name: key,
+      movements: 0,
+      expensesArs: 0,
+      expensesUsd: 0,
+      lastDate: tx.occurredOn || '',
+      identification: isIdentified ? 'Identificado' : 'Por identificar',
+    };
+    current.movements += 1;
+    current.expensesArs += tx.amount;
+    if ((tx.occurredOn || '') > current.lastDate) current.lastDate = tx.occurredOn || '';
+    providerMap.set(key, current);
+  }
+
+  // Vehicles & Real Estate from fixed assets
+  const vehicles = data.fixedAssets.filter((f) => f.category === 'vehiculos');
+  const realEstate = data.fixedAssets.filter((f) => f.category === 'inmuebles');
+
+  // Creditors summary
+  const creditorRows = data.creditors.map((c) => {
+    const creditorDebt = data.debts
+      .filter((d) => d.creditor.toLowerCase() === c.name.toLowerCase())
+      .reduce((s, d) => s + d.balance, 0);
+    return {
+      id: c.id,
+      name: c.name,
+      balanceArs: creditorDebt,
+      balanceUsd: 0,
+      note: c.kind,
+    };
+  });
+
+  // Card debt from account 2.1.01.04
+  const cardDebt = data.accounts
+    .filter((a) => a.code === '2.1.01.04')
+    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+
+  return {
+    disponibleArs,
+    disponibleUsd,
+    resultadoPeriodo,
+    ingresosPeriodo,
+    gastosPeriodo,
+    cuotasProximas,
+    patrimonioNeto,
+    accountLiquidity,
+    monthlyEvolution,
+    topIncomes: buildTopCategories(incomeTxs, ingresosPeriodo),
+    topExpenses: buildTopCategories(expenseTxs, gastosPeriodo),
+    providers: [...providerMap.values()].sort((a, b) => b.expensesArs - a.expensesArs),
+    vehicles,
+    realEstate,
+    creditorRows,
+    cardDebt,
+    totalDebtBalance,
+    debts: data.debts,
+  };
+}
+
+export function selectFlowProjection(data: DomesticSiteDataset, startYm: string) {
+  const months = generateMonthSequence(startYm, 12);
+  const resumen = selectResumenData(data);
+  const rate = data.usdExchangeRate ?? 1550;
+
+  let runningArs = resumen.disponibleArs;
+  let runningUsd = resumen.disponibleUsd;
+
+  const arsCols = months.map((ym) => {
+    const cobros = data.ventures
+      .filter((v) => v.status === 'activo')
+      .reduce((s, v) => s + getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym), 0);
+    const pagosEfectivo = data.expenses
+      .filter((e) => e.status === 'activo' && e.defaultPaymentMethod !== 'card')
+      .reduce((s, e) => s + getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym), 0);
+    const cuotasTarjeta = (data.cashSnapshot?.plans ?? [])
+      .filter((p) => p.month === ym)
+      .reduce((s, p) => s + (p.planned ?? p.total), 0);
+    const otrosPagos = (data.cashSnapshot?.bills ?? [])
+      .filter((b) => (b.dueDate ?? b.date).slice(0, 7) === ym)
+      .reduce((s, b) => s + pendingBillAmount(b).toAmount(), 0);
+    const neto = cobros - pagosEfectivo - cuotasTarjeta - otrosPagos;
+    const saldoInicial = runningArs;
+    const saldoFinal = saldoInicial + neto;
+    runningArs = saldoFinal;
+    return {
+      ym,
+      saldoInicial,
+      cobros,
+      pagosEfectivo,
+      cuotasTarjeta,
+      otrosPagos,
+      compraUsdArs: 0,
+      reintegroImpuestos: 0,
+      neto,
+      saldoFinal,
+    };
+  });
+
+  const usdCols = months.map((ym) => {
+    const saldoInicial = runningUsd;
+    const ingresosUsd = 0;
+    const egresosUsd = 0;
+    const compraUsd = 0;
+    const neto = ingresosUsd - egresosUsd + compraUsd;
+    const saldoFinal = saldoInicial + neto;
+    runningUsd = saldoFinal;
+    return { ym, saldoInicial, ingresosUsd, egresosUsd, compraUsd, neto, saldoFinal, rate };
+  });
+
+  const itemizedRows = [
+    ...data.ventures
+      .filter((v) => v.status === 'activo')
+      .map((v) => ({
+        id: `v-${v.id}`,
+        group: 'Cobros previstos',
+        label: `${v.clientName} · ${v.projectName}`,
+        values: months.map((ym) => getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym)),
+      })),
+    ...data.expenses
+      .filter((e) => e.status === 'activo')
+      .map((e) => ({
+        id: `e-${e.id}`,
+        group: 'Pagos previstos',
+        label: `${e.supplierName} · ${e.concept}`,
+        values: months.map((ym) => -getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym)),
+      })),
+  ];
+
+  return { months, arsCols, usdCols, itemizedRows };
+}
+
+export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: string) {
+  const months = generateMonthSequence(startYm, 13);
+  const accountById = new Map(data.accounts.map((a) => [a.id, a]));
+  const rate = data.usdExchangeRate ?? 1550;
+
+  const actualByMonth = new Map<
+    string,
+    {
+      income: number;
+      expense: number;
+      tax: number;
+      incomeCats: Map<string, number>;
+      expenseCats: Map<string, number>;
+    }
+  >();
+
+  for (const ym of months) {
+    actualByMonth.set(ym, {
+      income: 0,
+      expense: 0,
+      tax: 0,
+      incomeCats: new Map(),
+      expenseCats: new Map(),
+    });
+  }
+
+  for (const tx of data.transactions) {
+    const ym = tx.occurredOn?.slice(0, 7);
+    if (!ym || !actualByMonth.has(ym)) continue;
+    const bucket = actualByMonth.get(ym)!;
+    const acc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
+    const cat = acc?.name || tx.operationType || 'Otros';
+
+    if (tx.direction === 'income' && tx.operationType !== 'cobro') {
+      bucket.income += tx.amount;
+      bucket.incomeCats.set(cat, (bucket.incomeCats.get(cat) ?? 0) + tx.amount);
+    } else if (tx.direction === 'expense' && tx.operationType !== 'pago' && tx.operationType !== 'pago_tarjeta') {
+      bucket.expense += tx.amount;
+      bucket.expenseCats.set(cat, (bucket.expenseCats.get(cat) ?? 0) + tx.amount);
+      if (isTaxOrPerception(cat) || isTaxOrPerception(tx.description)) {
+        bucket.tax += tx.amount;
+      }
+    }
+  }
+
+  const budgetByMonth = new Map<
+    string,
+    {
+      income: number;
+      expenseArs: number;
+      expenseUsd: number;
+      tax: number;
+      incomeCats: Map<string, number>;
+      expenseCats: Map<string, number>;
+    }
+  >();
+
+  for (const ym of months) {
+    const incomeCats = new Map<string, number>();
+    const expenseCats = new Map<string, number>();
+    let income = 0;
+    let expenseArs = 0;
+    let tax = 0;
+
+    for (const v of data.ventures) {
+      if (v.status !== 'activo') continue;
+      const amt = getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym);
+      const cat = v.category || v.projectName || 'Ingresos';
+      income += amt;
+      incomeCats.set(cat, (incomeCats.get(cat) ?? 0) + amt);
+    }
+
+    for (const e of data.expenses) {
+      if (e.status !== 'activo') continue;
+      const amt = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym);
+      const cat = e.category || e.concept || 'Egresos';
+      expenseArs += amt;
+      expenseCats.set(cat, (expenseCats.get(cat) ?? 0) + amt);
+      if (isTaxOrPerception(cat) || isTaxOrPerception(e.concept)) {
+        tax += amt;
+      }
+    }
+
+    budgetByMonth.set(ym, {
+      income,
+      expenseArs,
+      expenseUsd: 0,
+      tax,
+      incomeCats,
+      expenseCats,
+    });
+  }
+
+  const allIncomeCats = new Set<string>();
+  const allExpenseCats = new Set<string>();
+  for (const ym of months) {
+    actualByMonth.get(ym)!.incomeCats.forEach((_, k) => allIncomeCats.add(k));
+    actualByMonth.get(ym)!.expenseCats.forEach((_, k) => allExpenseCats.add(k));
+    budgetByMonth.get(ym)!.incomeCats.forEach((_, k) => allIncomeCats.add(k));
+    budgetByMonth.get(ym)!.expenseCats.forEach((_, k) => allExpenseCats.add(k));
+  }
+
+  return {
+    months,
+    rate,
+    actualByMonth,
+    budgetByMonth,
+    incomeCategories: [...allIncomeCats].sort((a, b) => a.localeCompare(b, 'es')),
+    expenseCategories: [...allExpenseCats].sort((a, b) => a.localeCompare(b, 'es')),
+  };
+}
+
+export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId): LedgerRow[] {
+  const accountById = new Map(data.accounts.map((a) => [a.id, a]));
+
+  const matchesBook = (acc?: DomAccountDTO): boolean => {
+    if (!acc) return false;
+    const code = acc.code;
+    switch (book) {
+      case 'caja':
+        return code.startsWith('1.1.01.');
+      case 'bancos':
+        return code === '1.1.02.01' || code === '1.1.02.02';
+      case 'bancos-usd':
+        return isUsdAccount(acc);
+      case 'tarjetas':
+        return code === '2.1.01.04';
+      case 'tarjetas-usd':
+        return code === '2.1.01.04' && isUsdAccount(acc);
+      case 'ingresos':
+        return acc.kind === 'income';
+      case 'egresos':
+        return acc.kind === 'expense' && !isUsdAccount(acc);
+      case 'egresos-usd':
+        return acc.kind === 'expense' && isUsdAccount(acc);
+      case 'deudas':
+        return acc.kind === 'liability' && code !== '2.1.01.04';
+      case 'creditos':
+        return code.startsWith('1.1.03.');
+    }
+  };
+
+  if (data.journalEntries.length > 0) {
+    const rawRows: Omit<LedgerRow, 'balance'>[] = [];
+    for (const entry of data.journalEntries) {
+      if (!isDateInPeriod(entry.entryDate, data.periodFilter)) continue;
+      for (const line of entry.lines) {
+        const acc = accountById.get(line.accountId);
+        if (!matchesBook(acc)) continue;
+        rawRows.push({
+          id: `${entry.id}-${line.id}`,
+          date: entry.entryDate,
+          concept: line.memo || entry.description,
+          account: acc ? `${acc.code} · ${acc.name}` : `Cuenta #${line.accountId}`,
+          debit: line.debit,
+          credit: line.credit,
+        });
+      }
+    }
+
+    rawRows.sort((a, b) => a.date.localeCompare(b.date));
+    let running = 0;
+    return rawRows.map((row) => {
+      running += row.debit - row.credit;
+      return { ...row, balance: running };
+    });
+  }
+
+  // Fallback from transactions if journal entries haven't been loaded
+  const txRows = data.transactions
+    .filter((tx) => isDateInPeriod(tx.occurredOn, data.periodFilter))
+    .filter((tx) => {
+      if (book === 'ingresos') return tx.direction === 'income';
+      if (book === 'egresos') return tx.direction === 'expense';
+      if (book === 'caja') return tx.paymentMethod === 'cash';
+      if (book === 'bancos') return tx.paymentMethod === 'debit';
+      if (book === 'tarjetas') return tx.paymentMethod === 'card';
+      if (book === 'creditos') return tx.paymentCondition === 'cta_cte' && tx.direction === 'income';
+      if (book === 'deudas') return tx.paymentCondition === 'cta_cte' && tx.direction === 'expense';
+      return false;
+    })
+    .sort((a, b) => (a.occurredOn || '').localeCompare(b.occurredOn || ''));
+
+  let running = 0;
+  return txRows.map((tx) => {
+    const debit = tx.direction === 'income' ? tx.amount : 0;
+    const credit = tx.direction === 'expense' ? tx.amount : 0;
+    running += debit - credit;
+    const acc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
+    return {
+      id: tx.id,
+      date: tx.occurredOn || '',
+      concept: tx.description,
+      account: acc?.name || tx.counterparty || tx.paymentMethod,
+      debit,
+      credit,
+      balance: running,
+      transactionId: tx.id,
+    };
+  });
+}

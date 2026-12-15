@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
+  TrendingUp,
+  History,
+  Calculator,
+  GitCompareArrows,
+  BookOpen,
+  ChevronDown,
   Receipt,
   Sun,
   Moon,
   Wallet,
-  BookOpen,
   Building2,
   X,
   LogOut,
@@ -14,15 +19,18 @@ import {
   Mic,
   Maximize,
   Minimize,
-  LucideIcon
+  PlusCircle,
+  Camera,
+  SlidersHorizontal,
+  LucideIcon,
 } from 'lucide-react';
+import { DIARIO_BOOKS } from '../../application/site/SiteAnalyticsSelectors';
 
 interface SidebarProps {
   currentTab: string;
   onTabChange: (tab: string) => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
-  /** Drawer abierto en pantallas < lg */
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
   userEmail: string;
@@ -30,6 +38,8 @@ interface SidebarProps {
   onOpenVoice: () => void;
   voiceActive: boolean;
   voiceVisible: boolean;
+  onNewTransaction?: () => void;
+  onOpenReceipt?: () => void;
 }
 
 export interface NavigationItem {
@@ -39,13 +49,20 @@ export interface NavigationItem {
 }
 
 export const NAVIGATION_ITEMS: NavigationItem[] = [
-  { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+  { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
+  { id: 'flujo', label: 'Flujo de caja', icon: TrendingUp },
+  { id: 'historico', label: 'Histórico', icon: History },
+  { id: 'presupuesto', label: 'Presupuesto', icon: Calculator },
+  { id: 'presupuesto-vs-historico', label: 'Presupuesto vs. Histórico', icon: GitCompareArrows },
+];
+
+const DOMESTIC_MANAGEMENT_ITEMS: NavigationItem[] = [
   { id: 'billetera', label: 'Billetera & Diario', icon: Wallet },
-  { id: 'planificador', label: 'Planificador & Tarjetas', icon: Receipt },
+  { id: 'planificador', label: 'Tarjetas & Cuotas', icon: Receipt },
   { id: 'deudas', label: 'Deudas', icon: Landmark },
   { id: 'acreedores', label: 'Acreedores', icon: Users },
-  { id: 'patrimonio', label: 'Patrimonio & Bienes', icon: Building2 },
-  { id: 'contable', label: 'Tablero Contable RT 6', icon: BookOpen },
+  { id: 'patrimonio', label: 'Patrimonio & Consumo', icon: Building2 },
+  { id: 'contable', label: 'Contabilidad RT 6', icon: SlidersHorizontal },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -60,6 +77,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenVoice,
   voiceActive,
   voiceVisible,
+  onNewTransaction,
+  onOpenReceipt,
 }) => {
   const [collapsedDesktop, setCollapsedDesktop] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -67,10 +86,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const fullscreenAvailable = typeof document !== 'undefined' && document.fullscreenEnabled;
   const fullscreenLabel = fullscreen ? 'Salir de pantalla completa' : 'Pantalla completa';
   const FullscreenIcon = fullscreen ? Minimize : Maximize;
-  // En mobile el drawer siempre se muestra expandido
   const collapsed = collapsedDesktop && !mobileOpen;
 
-  const navigationItems = NAVIGATION_ITEMS;
+  const isDiarioActive = currentTab.startsWith('diario/');
+  const isDomesticActive = DOMESTIC_MANAGEMENT_ITEMS.some((i) => i.id === currentTab);
 
   useEffect(() => {
     if (!fullscreenAvailable) return;
@@ -97,7 +116,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
-  // Cerrar con Escape y bloquear scroll del body mientras el drawer está abierto
   useEffect(() => {
     if (!mobileOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -119,76 +137,104 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-    {/* BACKDROP MOBILE */}
-    <div
-      onClick={onCloseMobile}
-      aria-hidden="true"
-      className={`fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px] transition-opacity duration-300 lg:hidden ${
-        mobileOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
-      }`}
-    />
-    <aside
-      aria-label="Menú principal"
-      className={`bg-[#0B1329] dark:bg-[#070D1B] text-white flex flex-col justify-between transition-all duration-300 h-[100dvh] z-50 border-r border-[#1E293B] dark:border-[#1E293B]/60 shadow-2xl select-none
-        fixed inset-y-0 left-0 w-[17rem] max-w-[85vw] p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]
-        ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}
-        lg:sticky lg:top-0 lg:translate-x-0 lg:max-w-none lg:pt-4 lg:pb-4 ${
-        collapsed ? 'lg:w-20 lg:p-3' : 'lg:w-64 lg:p-4'
-      }`}
-    >
-      {/* HEADER: EL LOGO ES EL BOTÓN DE COLAPSAR/EXPANDIR (solo desktop) */}
-      <div className="flex flex-col flex-1 min-h-0">
-        <div className="pb-5 border-b border-[#1E293B]/80 mb-4 shrink-0 flex items-center gap-2">
-          <button
-            onClick={() => {
-              if (mobileOpen) return;
-              setCollapsedDesktop(!collapsedDesktop);
-            }}
-            className="flex-1 min-w-0 flex items-center gap-3 p-1.5 hover:bg-[#141F36] rounded-2xl transition-all cursor-pointer group text-left outline-none"
-            title={collapsed ? "Click para expandir menú" : "Click para contraer menú"}
-          >
-            <div className="bg-[#0088FF] group-hover:bg-[#0077EE] text-white p-2.5 rounded-xl shadow-md shrink-0 flex items-center justify-center transition-transform group-hover:scale-105">
-              <Wallet className="w-5 h-5" />
-            </div>
-            {!collapsed && (
-              <div className="truncate">
-                <h1 className="text-base font-bold text-white tracking-tight leading-tight truncate group-hover:text-[#38BDF8] transition-colors">
-                  Agenor Domestic
-                </h1>
-                <p className="text-[11px] text-[#64748B] font-medium truncate">Clean Architecture</p>
+      <div
+        onClick={onCloseMobile}
+        aria-hidden="true"
+        className={`fixed inset-0 z-40 bg-black/60 backdrop-blur-[1px] transition-opacity duration-200 lg:hidden ${
+          mobileOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      />
+      <aside
+        aria-label="Menú principal"
+        className={`bg-[#14171c] text-[#f3f4f7] flex flex-col justify-between transition-all duration-200 h-[100dvh] z-50 border-r border-[#353a45] select-none
+          fixed inset-y-0 left-0 w-[16.5rem] max-w-[85vw] p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]
+          ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}
+          lg:sticky lg:top-0 lg:translate-x-0 lg:max-w-none lg:py-3.5 ${
+          collapsed ? 'lg:w-16 lg:px-2' : 'lg:w-[228px] lg:px-3'
+        }`}
+      >
+        <div className="flex flex-col flex-1 min-h-0">
+          <div className="pb-3.5 border-b border-[#353a45] mb-3 shrink-0 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (mobileOpen) return;
+                setCollapsedDesktop((prev) => !prev);
+              }}
+              className="flex-1 min-w-0 flex items-center gap-2.5 p-1.5 hover:bg-[#20252f] rounded-xl transition-colors cursor-pointer group text-left outline-none"
+              title={collapsed ? 'Expandir menú' : 'Colapsar menú'}
+              aria-label={collapsed ? 'Expandir menú' : 'Colapsar menú'}
+            >
+              <div className="bg-[#1b2437] border border-[#3b507a] text-[#a2baff] p-2 rounded-lg shrink-0 flex items-center justify-center">
+                <Wallet className="w-4 h-4" />
+              </div>
+              {!collapsed && (
+                <div className="truncate">
+                  <p className="text-sm font-semibold text-[#f3f4f7] tracking-tight leading-tight truncate">
+                    Mis finanzas
+                  </p>
+                  <p className="text-[11px] text-[#adb4c4] truncate">Agenor Domestic</p>
+                </div>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className="lg:hidden shrink-0 p-2 rounded-lg text-[#adb4c4] hover:text-white hover:bg-[#20252f]"
+              aria-label="Cerrar menú"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto pr-0.5 space-y-4">
+            {/* Acciones rápidas de carga */}
+            {(onNewTransaction || onOpenReceipt) && (
+              <div className={`grid gap-1.5 ${collapsed ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                {onNewTransaction && (
+                  <button
+                    type="button"
+                    onClick={() => { onCloseMobile?.(); onNewTransaction(); }}
+                    title="Nuevo movimiento"
+                    className={`flex items-center justify-center gap-1.5 rounded-lg border border-[#3b507a] bg-[#1b2437] px-2.5 py-2 text-xs font-medium text-[#a2baff] hover:bg-[#26334e] transition-colors`}
+                  >
+                    <PlusCircle className="h-3.5 w-3.5 shrink-0" />
+                    {!collapsed && <span>Nuevo</span>}
+                  </button>
+                )}
+                {onOpenReceipt && (
+                  <button
+                    type="button"
+                    onClick={() => { onCloseMobile?.(); onOpenReceipt(); }}
+                    title="Capturar ticket"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[#353a45] bg-[#191c22] px-2.5 py-2 text-xs font-medium text-[#f3f4f7] hover:bg-[#20252f] transition-colors"
+                  >
+                    <Camera className="h-3.5 w-3.5 shrink-0" />
+                    {!collapsed && <span>Ticket</span>}
+                  </button>
+                )}
               </div>
             )}
-          </button>
-          <button
-            onClick={onCloseMobile}
-            className="lg:hidden shrink-0 p-2.5 rounded-xl text-[#94A3B8] hover:text-white hover:bg-[#1E293B]/70 transition-colors"
-            aria-label="Cerrar menú"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
 
-        {/* LISTA DE MENÚ CON SCROLL ESTILIZADO */}
-        <div className="flex-1 overflow-y-auto pr-1 space-y-6 scrollbar-thin scrollbar-thumb-[#1E293B] scrollbar-track-transparent">
-          {/* NAVEGACIÓN */}
-          <div>
-            {!collapsed && (
-              <span className="text-[10px] font-bold text-[#475569] uppercase tracking-wider px-3 block mb-2">
-                NAVEGACIÓN
-              </span>
-            )}
+            {/* Menú principal */}
             <nav className="space-y-1">
-              {navigationItems.map((item) => {
+              {!collapsed && (
+                <span className="text-[10px] font-semibold text-[#adb4c4] uppercase tracking-wider px-2.5 block mb-1">
+                  Menú principal
+                </span>
+              )}
+              {NAVIGATION_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive = currentTab === item.id;
                 return (
                   <button
                     key={item.id}
+                    type="button"
                     onClick={() => handleNavigate(item.id)}
-                    className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold transition-all ${
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors ${
                       isActive
-                        ? 'bg-[#0088FF] text-white shadow-lg shadow-blue-500/20 font-bold'
-                        : 'text-[#94A3B8] hover:text-white hover:bg-[#1E293B]/70'
+                        ? 'bg-[#26334e] text-[#f3f4f7] border border-[#3b507a]'
+                        : 'text-[#adb4c4] hover:text-[#f3f4f7] hover:bg-[#20252f] border border-transparent'
                     } ${collapsed ? 'justify-center px-0' : ''}`}
                     title={collapsed ? item.label : undefined}
                   >
@@ -197,71 +243,151 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </button>
                 );
               })}
+            </nav>
+
+            {/* Grupo colapsable Diario */}
+            {!collapsed ? (
+              <details open={isDiarioActive} className="group">
+                <summary
+                  className={`flex cursor-pointer list-none items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                    isDiarioActive
+                      ? 'bg-[#20252f] text-[#f3f4f7]'
+                      : 'text-[#adb4c4] hover:bg-[#20252f] hover:text-[#f3f4f7]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <BookOpen className="h-4 w-4 shrink-0" />
+                    <span>Diario</span>
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-1 space-y-0.5 pl-4 border-l border-[#353a45] ml-4">
+                  {DIARIO_BOOKS.map((book) => {
+                    const route = `diario/${book.id}`;
+                    const active = currentTab === route;
+                    return (
+                      <button
+                        key={book.id}
+                        type="button"
+                        onClick={() => handleNavigate(route)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                          active
+                            ? 'bg-[#26334e] text-[#f3f4f7] font-medium'
+                            : 'text-[#adb4c4] hover:text-[#f3f4f7] hover:bg-[#20252f]'
+                        }`}
+                      >
+                        {book.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            ) : (
               <button
                 type="button"
-                data-voice-ignore
-                onClick={() => { onCloseMobile?.(); onOpenVoice(); }}
-                aria-label="Abrir asistente por voz"
-                aria-pressed={voiceActive}
-                aria-expanded={voiceVisible}
-                aria-controls="domestic-voice-panel"
-                title={collapsed ? 'Voz' : undefined}
-                className={`hidden min-h-11 w-full items-center gap-3 rounded-xl px-3.5 py-3 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#38BDF8] ${mobileOpen ? 'md:flex' : 'lg:flex'} ${collapsed ? 'justify-center px-0' : ''} ${voiceVisible ? 'bg-[#0088FF]/20 text-[#38BDF8]' : 'text-[#94A3B8] hover:bg-[#1E293B]/70 hover:text-white'}`}
+                onClick={() => handleNavigate('diario/caja')}
+                title="Diario"
+                className={`w-full flex items-center justify-center py-2 rounded-lg transition-colors ${
+                  isDiarioActive ? 'bg-[#26334e] text-[#f3f4f7]' : 'text-[#adb4c4] hover:bg-[#20252f] hover:text-[#f3f4f7]'
+                }`}
               >
-                <Mic className={`h-4 w-4 shrink-0 ${voiceActive ? 'animate-pulse' : ''}`} aria-hidden="true" />
-                {!collapsed && <span>Voz</span>}
+                <BookOpen className="w-4 h-4" />
               </button>
-            </nav>
+            )}
+
+            {/* Gestión operativa Domestic */}
+            {!collapsed && (
+              <details open={isDomesticActive} className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-2.5 py-2 text-[12px] font-medium text-[#adb4c4] hover:bg-[#20252f] hover:text-[#f3f4f7]">
+                  <span>Gestión operativa</span>
+                  <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-1 space-y-0.5">
+                  {DOMESTIC_MANAGEMENT_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = currentTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleNavigate(item.id)}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                          active
+                            ? 'bg-[#26334e] text-[#f3f4f7] font-medium'
+                            : 'text-[#adb4c4] hover:text-[#f3f4f7] hover:bg-[#20252f]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
+
+            <button
+              type="button"
+              data-voice-ignore
+              onClick={() => { onCloseMobile?.(); onOpenVoice(); }}
+              aria-label="Abrir asistente por voz"
+              aria-pressed={voiceActive}
+              aria-expanded={voiceVisible}
+              aria-controls="domestic-voice-panel"
+              title={collapsed ? 'Voz' : undefined}
+              className={`hidden w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${mobileOpen ? 'md:flex' : 'lg:flex'} ${collapsed ? 'justify-center px-0' : ''} ${voiceVisible ? 'bg-[#26334e] text-[#a2baff]' : 'text-[#adb4c4] hover:bg-[#20252f] hover:text-[#f3f4f7]'}`}
+            >
+              <Mic className={`h-4 w-4 shrink-0 ${voiceActive ? 'animate-pulse' : ''}`} aria-hidden="true" />
+              {!collapsed && <span>Asistente de voz</span>}
+            </button>
           </div>
         </div>
-      </div>
 
-      <div className="pt-4 border-t border-[#1E293B]/80 shrink-0 space-y-2">
-        {!collapsed && (
-          <p className="truncate px-3.5 text-[11px] text-[#94A3B8]" title={userEmail}>
-            {userEmail}
-          </p>
-        )}
-        {fullscreenAvailable && (
+        <div className="pt-3 border-t border-[#353a45] shrink-0 space-y-1.5">
+          {!collapsed && (
+            <p className="truncate px-2.5 text-[11px] text-[#adb4c4]" title={userEmail}>
+              {userEmail}
+            </p>
+          )}
+          {fullscreenAvailable && (
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              aria-label={fullscreenLabel}
+              title={fullscreenLabel}
+              className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#adb4c4] transition-colors hover:bg-[#20252f] hover:text-[#f3f4f7] ${collapsed ? 'justify-center px-0' : ''}`}
+            >
+              <FullscreenIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {!collapsed && <span>{fullscreenLabel}</span>}
+            </button>
+          )}
+          {fullscreenError && (
+            <p role="alert" className={collapsed ? 'sr-only' : 'px-2.5 text-xs text-rose-300'}>
+              {fullscreenError}
+            </p>
+          )}
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={onToggleDarkMode}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[#adb4c4] hover:text-[#f3f4f7] hover:bg-[#20252f] rounded-lg text-xs font-medium transition-colors"
+            >
+              {darkMode ? <Sun className="w-3.5 h-3.5 text-[#f1c27b]" /> : <Moon className="w-3.5 h-3.5 text-[#a2baff]" />}
+              <span>{darkMode ? 'Modo claro' : 'Modo oscuro'}</span>
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void toggleFullscreen()}
-            aria-label={fullscreenLabel}
-            title={fullscreenLabel}
-            className={`flex min-h-11 w-full items-center gap-2 rounded-xl px-3.5 text-xs font-medium text-[#94A3B8] transition-colors hover:bg-[#1E293B]/70 hover:text-white ${collapsed ? 'justify-center' : ''}`}
+            onClick={onSignOut}
+            aria-label="Cerrar sesión"
+            title={collapsed ? 'Cerrar sesión' : undefined}
+            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#adb4c4] transition-colors hover:bg-[#20252f] hover:text-[#f3f4f7] ${collapsed ? 'justify-center px-0' : ''}`}
           >
-            <FullscreenIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {!collapsed && <span>{fullscreenLabel}</span>}
+            <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {!collapsed && <span>Cerrar sesión</span>}
           </button>
-        )}
-        {fullscreenError && (
-          <p role="alert" className={collapsed ? 'sr-only' : 'px-3.5 text-xs text-rose-300'}>
-            {fullscreenError}
-          </p>
-        )}
-        {!collapsed && (
-          <button
-            onClick={onToggleDarkMode}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 bg-[#141F36] hover:bg-[#1A2844] text-[#94A3B8] hover:text-white rounded-xl text-xs font-medium transition-all border border-[#1E293B] cursor-pointer shadow-sm"
-          >
-            <div className="flex items-center gap-2">
-              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-amber-400" />}
-              <span>{darkMode ? 'Modo Claro' : 'Modo Oscuro'}</span>
-            </div>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onSignOut}
-          aria-label="Cerrar sesión"
-          title={collapsed ? 'Cerrar sesión' : undefined}
-          className={`flex min-h-11 w-full items-center gap-2 rounded-xl px-3.5 text-xs font-medium text-[#94A3B8] transition-colors hover:bg-[#1E293B]/70 hover:text-white ${collapsed ? 'justify-center' : ''}`}
-        >
-          <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {!collapsed && <span>Cerrar sesión</span>}
-        </button>
-      </div>
-    </aside>
+        </div>
+      </aside>
     </>
   );
 };

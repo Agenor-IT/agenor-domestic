@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import { AlertCircle, ArrowRight, CalendarDays, Clipboard, Eye, EyeOff, Landmark, LockKeyhole, LogIn, Mail, RefreshCw, Wallet } from 'lucide-react';
 import { supabase } from '../../infrastructure/supabaseClient';
 
@@ -25,13 +26,15 @@ export const useDomesticAccess = (): DomesticAccess => {
 
 export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<GateState>({ status: 'checking' });
-  const [refreshKey, setRefreshKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [sessionInput, setSessionInput] = useState('');
   const [sessionLoading, setSessionLoading] = useState(false);
   const [demoEmail, setDemoEmail] = useState('');
   const [demoPassword, setDemoPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const verificationSeqRef = useRef(0);
+  const stateRef = useRef<GateState>(state);
+  stateRef.current = state;
 
   const handleApplySession = async (raw: string) => {
     if (!raw.trim()) return;
@@ -64,7 +67,8 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
       });
 
       if (error) throw error;
-      setRefreshKey(p => p + 1);
+      const { data: sessionData } = await supabase.auth.getSession();
+      await verifySession(sessionData.session);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Token inválido';
       setState({ status: 'error', message: 'Error al vincular sesión: ' + message });
@@ -85,52 +89,169 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const withTimeout = <T,>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        reject(new Error(`Tiempo de espera agotado (${label}).`));
+      }, ms);
+      Promise.resolve(promise).then(
+        (value) => {
+          window.clearTimeout(timer);
+          resolve(value);
+        },
+        (err) => {
+          window.clearTimeout(timer);
+          reject(err);
+        }
+      );
+    });
+
+  const cleanOAuthUrl = () => {
+    const url = new URL(window.location.href);
+    const hasAuthQuery = url.searchParams.has('code') || url.searchParams.has('error') || url.searchParams.has('error_description');
+    const hasAuthHash = url.hash.includes('access_token=') || url.hash.includes('error=');
+    if (!hasAuthQuery && !hasAuthHash) return;
+    url.searchParams.delete('code');
+    url.searchParams.delete('state');
+    url.searchParams.delete('error');
+    url.searchParams.delete('error_code');
+    url.searchParams.delete('error_description');
+    const cleanHash = hasAuthHash ? '' : url.hash;
+    window.history.replaceState({}, document.title, `${url.pathname}${url.search}${cleanHash}`);
+  };
+
+  const verifySession = useCallback(async (session: Session | null) => {
+    const seq = ++verificationSeqRef.current;
+
+    if (!session) {
+      setSubmitting(false);
+      setState({ status: 'signed-out' });
+      return;
+    }
+
+    const current = stateRef.current;
+    const sessionEmail = session.user?.email ?? '';
+    const alreadyAuthorizedSameUser =
+      current.status === 'authorized' && sessionEmail && current.email.toLowerCase() === sessionEmail.toLowerCase();
+
+    if (!alreadyAuthorizedSameUser) {
+      setState({ status: 'checking' });
+    }
+
+    try {
+      const { data: userData, error: userError } = await withTimeout(
+        supabase.auth.getUser(),
+        12000,
+        'validación de usuario'
+      );
+      if (seq !== verificationSeqRef.current) return;
+      if (userError || !userData.user?.email) {
+        throw userError ?? new Error('Sesión no válida.');
+      }
+
+      const { data: personaPadreId, error: accessError } = await withTimeout(
+        supabase.rpc('dom_current_persona_padre_id'),
+        12000,
+        'verificación de tenant'
+      );
+      if (seq !== verificationSeqRef.current) return;
+      if (accessError) throw accessError;
+
+      if (typeof personaPadreId !== 'number' || !Number.isInteger(personaPadreId) || personaPadreId <= 0) {
+        setSubmitting(false);
+        setState({ status: 'denied', email: userData.user.email });
+        return;
+      }
+
+      setSubmitting(false);
+      setState({ status: 'authorized', email: userData.user.email, personaPadreId });
+      cleanOAuthUrl();
+    } catch (err: unknown) {
+      if (seq !== verificationSeqRef.current) return;
+      setSubmitting(false);
+      const detail = err instanceof Error ? err.message : '';
+      setState({
+        status: 'error',
+        message: detail
+          ? `No pudimos verificar tu acceso (${detail}). Intentá de nuevo.`
+          : 'No pudimos verificar tu acceso. Intentá de nuevo.',
+      });
+    }
+  }, []);
+
+  const retryVerification = useCallback(async () => {
+    setState({ status: 'checking' });
+    try {
+      const { data, error } = await withTimeout(supabase.auth.getSession(), 12000, 'lectura de sesión');
+      if (error) throw error;
+      await verifySession(data.session);
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : '';
+      setState({
+        status: 'error',
+        message: detail ? `No pudimos verificar tu acceso (${detail}). Intentá de nuevo.` : 'No pudimos verificar tu acceso. Intentá de nuevo.',
+      });
+    }
+  }, [verifySession]);
+
   useEffect(() => {
     let active = true;
 
-    const verifyAccess = async () => {
-      setState({ status: 'checking' });
-      try {
-        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-        if (!active) return;
-        if (sessionError) throw sessionError;
-        if (!sessionData.session) {
-          setState({ status: 'signed-out' });
-          return;
-        }
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const oauthError =
+      searchParams.get('error_description') ||
+      searchParams.get('error') ||
+      hashParams.get('error_description') ||
+      hashParams.get('error');
 
-        const { data: userData, error: userError } = await supabase.auth.getUser();
-        if (!active) return;
-        if (userError || !userData.user?.email) throw userError ?? new Error('Sesión no válida.');
+    if (oauthError) {
+      cleanOAuthUrl();
+      setSubmitting(false);
+      setState({ status: 'error', message: `Google OAuth: ${oauthError}` });
+    }
 
-        const { data: personaPadreId, error: accessError } = await supabase.rpc('dom_current_persona_padre_id');
-        if (!active) return;
-        if (accessError) throw accessError;
-        if (typeof personaPadreId !== 'number' || !Number.isInteger(personaPadreId) || personaPadreId <= 0) {
-          setState({ status: 'denied', email: userData.user.email });
-          return;
-        }
-
-        setState({ status: 'authorized', email: userData.user.email, personaPadreId });
-      } catch {
-        if (active) setState({ status: 'error', message: 'No pudimos verificar tu acceso. Intentá de nuevo.' });
-      }
-    };
-
-    void verifyAccess();
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
       if (event === 'SIGNED_OUT') {
+        verificationSeqRef.current += 1;
+        setSubmitting(false);
         setState({ status: 'signed-out' });
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        setRefreshKey((previous) => previous + 1);
+        return;
+      }
+      if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        if (!oauthError || session) {
+          void verifySession(session);
+        }
       }
     });
+
+    if (!oauthError) {
+      void withTimeout(supabase.auth.getSession(), 12000, 'lectura inicial de sesión')
+        .then(({ data: sessionData, error }) => {
+          if (!active) return;
+          if (error) throw error;
+          if (stateRef.current.status === 'checking' && verificationSeqRef.current === 0) {
+            void verifySession(sessionData.session);
+          }
+        })
+        .catch((err: unknown) => {
+          if (!active) return;
+          if (stateRef.current.status === 'checking') {
+            const detail = err instanceof Error ? err.message : '';
+            setState({
+              status: 'error',
+              message: detail ? `No pudimos verificar tu acceso (${detail}). Intentá de nuevo.` : 'No pudimos verificar tu acceso. Intentá de nuevo.',
+            });
+          }
+        });
+    }
 
     return () => {
       active = false;
       data.subscription.unsubscribe();
     };
-  }, [refreshKey]);
+  }, [verifySession]);
 
   const signOut = async () => {
     const { error } = await supabase.auth.signOut({ scope: 'local' });
@@ -146,8 +267,7 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: new URL('/', window.location.origin).toString(),
-        queryParams: { prompt: 'select_account' },
+        redirectTo: `${window.location.origin}/`,
       },
     });
     if (error) {
@@ -322,7 +442,7 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
 
                   {(state.status === 'error' || state.status === 'denied') && (
                     <button type="button"
-                      onClick={() => state.status === 'denied' ? void signOut() : setRefreshKey(previous => previous + 1)}
+                      onClick={() => state.status === 'denied' ? void signOut() : void retryVerification()}
                       className="mt-3 min-h-11 w-full rounded-md text-sm font-medium text-[#CBD5E1] hover:text-white">
                       {state.status === 'denied' ? 'Usar otra cuenta' : 'Reintentar'}
                     </button>

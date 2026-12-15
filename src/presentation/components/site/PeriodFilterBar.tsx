@@ -1,0 +1,259 @@
+import React, { useState, useEffect } from 'react';
+import { Search, X } from 'lucide-react';
+import {
+  PeriodFilterMode,
+  PeriodFilterState,
+  createDefaultPeriodFilter,
+} from '../../../domain/shared/PeriodFilter';
+
+interface PeriodFilterBarProps {
+  filter: PeriodFilterState;
+  onApply: (next: PeriodFilterState) => void;
+  searchQuery: string;
+  onSearchChange: (value: string) => void;
+  searchPlaceholder?: string;
+}
+
+const MODE_OPTIONS: { value: PeriodFilterMode; label: string }[] = [
+  { value: 'todos', label: 'Todos los períodos' },
+  { value: 'dia', label: 'Día' },
+  { value: 'semana', label: 'Semana' },
+  { value: 'mes', label: 'Mes' },
+  { value: 'trimestre', label: 'Trimestre' },
+  { value: 'cuatrimestre', label: 'Cuatrimestre' },
+  { value: 'anio', label: 'Año' },
+  { value: 'periodo', label: 'Período personalizado' },
+];
+
+const inputClass =
+  'h-9 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm text-[var(--text)] focus:border-[var(--navy)] focus:outline-none';
+
+export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
+  filter,
+  onApply,
+  searchQuery,
+  onSearchChange,
+  searchPlaceholder = 'Ej. combustible',
+}) => {
+  const [draft, setDraft] = useState<PeriodFilterState>(filter);
+
+  useEffect(() => {
+    setDraft(filter);
+  }, [filter]);
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    onApply(draft);
+  };
+
+  const handleClear = () => {
+    const reset = createDefaultPeriodFilter();
+    setDraft(reset);
+    onApply(reset);
+  };
+
+  return (
+    <div className="site-card p-3.5 sm:p-4">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <form
+          aria-label="Filtrar por período"
+          onSubmit={handleSubmit}
+          className="flex flex-wrap items-end gap-2.5"
+        >
+          <div className="flex flex-col gap-1">
+            <label htmlFor="period-mode" className="text-[11px] font-medium text-[var(--muted)]">
+              Filtrar por
+            </label>
+            <select
+              id="period-mode"
+              name="filtro"
+              value={draft.mode}
+              onChange={(e) => setDraft((prev) => ({ ...prev, mode: e.target.value as PeriodFilterMode }))}
+              className={inputClass}
+            >
+              {MODE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {draft.mode === 'dia' && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="period-fecha" className="text-[11px] font-medium text-[var(--muted)]">
+                Fecha
+              </label>
+              <input
+                id="period-fecha"
+                type="date"
+                value={draft.fecha}
+                onChange={(e) => setDraft((prev) => ({ ...prev, fecha: e.target.value }))}
+                className={inputClass}
+              />
+            </div>
+          )}
+
+          {draft.mode === 'semana' && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="period-semana" className="text-[11px] font-medium text-[var(--muted)]">
+                Semana
+              </label>
+              <input
+                id="period-semana"
+                type="week"
+                placeholder="AAAA-W01"
+                value={draft.semana}
+                onChange={(e) => setDraft((prev) => ({ ...prev, semana: e.target.value }))}
+                className={inputClass}
+              />
+            </div>
+          )}
+
+          {draft.mode === 'mes' && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="period-mesFiltro" className="text-[11px] font-medium text-[var(--muted)]">
+                Mes
+              </label>
+              <input
+                id="period-mesFiltro"
+                type="month"
+                placeholder="AAAA-MM"
+                value={draft.mesFiltro}
+                onChange={(e) => setDraft((prev) => ({ ...prev, mesFiltro: e.target.value }))}
+                className={inputClass}
+              />
+            </div>
+          )}
+
+          {(draft.mode === 'trimestre' || draft.mode === 'cuatrimestre' || draft.mode === 'anio') && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="period-anio" className="text-[11px] font-medium text-[var(--muted)]">
+                Año
+              </label>
+              <input
+                id="period-anio"
+                type="number"
+                min={2000}
+                max={2100}
+                value={draft.anio}
+                onChange={(e) => setDraft((prev) => ({ ...prev, anio: Number(e.target.value) || new Date().getFullYear() }))}
+                className={`${inputClass} w-24 tabular-nums`}
+              />
+            </div>
+          )}
+
+          {draft.mode === 'trimestre' && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="period-trimestre" className="text-[11px] font-medium text-[var(--muted)]">
+                Trimestre
+              </label>
+              <select
+                id="period-trimestre"
+                value={draft.trimestre}
+                onChange={(e) => setDraft((prev) => ({ ...prev, trimestre: e.target.value as '1' | '2' | '3' | '4' }))}
+                className={inputClass}
+              >
+                <option value="1">Ene–mar</option>
+                <option value="2">Abr–jun</option>
+                <option value="3">Jul–sep</option>
+                <option value="4">Oct–dic</option>
+              </select>
+            </div>
+          )}
+
+          {draft.mode === 'cuatrimestre' && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="period-cuatrimestre" className="text-[11px] font-medium text-[var(--muted)]">
+                Cuatrimestre
+              </label>
+              <select
+                id="period-cuatrimestre"
+                value={draft.cuatrimestre}
+                onChange={(e) => setDraft((prev) => ({ ...prev, cuatrimestre: e.target.value as '1' | '2' | '3' }))}
+                className={inputClass}
+              >
+                <option value="1">Ene–abr</option>
+                <option value="2">May–ago</option>
+                <option value="3">Sep–dic</option>
+              </select>
+            </div>
+          )}
+
+          {draft.mode === 'periodo' && (
+            <>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="period-desde" className="text-[11px] font-medium text-[var(--muted)]">
+                  Desde
+                </label>
+                <input
+                  id="period-desde"
+                  type="date"
+                  value={draft.desde}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, desde: e.target.value }))}
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="period-hasta" className="text-[11px] font-medium text-[var(--muted)]">
+                  Hasta
+                </label>
+                <input
+                  id="period-hasta"
+                  type="date"
+                  value={draft.hasta}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, hasta: e.target.value }))}
+                  className={inputClass}
+                />
+              </div>
+            </>
+          )}
+
+          <button
+            type="submit"
+            className="h-9 rounded-lg border border-[#3b507a] bg-[#26334e] px-3.5 text-sm font-medium text-[#f3f4f7] hover:bg-[#314266]"
+          >
+            Aplicar
+          </button>
+
+          {filter.mode !== 'todos' && (
+            <button
+              type="button"
+              onClick={handleClear}
+              className="h-9 rounded-lg px-2.5 text-sm font-medium text-[var(--muted)] hover:text-[var(--text)]"
+            >
+              Limpiar
+            </button>
+          )}
+        </form>
+
+        <div className="flex flex-col gap-1 lg:w-72">
+          <label htmlFor="site-global-search" className="text-[11px] font-medium text-[var(--muted)]">
+            Buscar en esta pantalla
+          </label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+            <input
+              id="site-global-search"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder={searchPlaceholder}
+              className={`${inputClass} w-full pl-8 pr-8`}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda"
+                onClick={() => onSearchChange('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

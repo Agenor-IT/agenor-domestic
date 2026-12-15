@@ -1,0 +1,246 @@
+import React, { useMemo, useState } from 'react';
+import {
+  DomesticSiteDataset,
+  selectMonthlyComparison,
+} from '../../../application/site/SiteAnalyticsSelectors';
+import { PeriodFilterState, formatMonthLabel } from '../../../domain/shared/PeriodFilter';
+import { PeriodFilterBar } from './PeriodFilterBar';
+import { SiteDetailsAccordion, formatArs, formatPercent, formatUsd } from './SitePrimitives';
+
+interface PresupuestoViewProps {
+  dataset: DomesticSiteDataset;
+  periodFilter: PeriodFilterState;
+  onApplyPeriod: (next: PeriodFilterState) => void;
+  onOpenBudgetEditor: () => void;
+}
+
+export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
+  dataset,
+  periodFilter,
+  onApplyPeriod,
+  onOpenBudgetEditor,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const currentYear = new Date().getFullYear();
+  const startYm = `${currentYear - 1}-10`;
+  const comparison = useMemo(() => selectMonthlyComparison(dataset, startYm), [dataset, startYm]);
+  const q = searchQuery.trim().toLowerCase();
+
+  const matrixRows = useMemo(() => {
+    const { months, budgetByMonth, rate } = comparison;
+    const rows = [
+      {
+        label: 'Ingresos',
+        values: months.map((ym) => formatArs(budgetByMonth.get(ym)?.income ?? 0)),
+        tone: 'text-[var(--green)]',
+      },
+      {
+        label: 'Egresos en pesos',
+        values: months.map((ym) => formatArs(budgetByMonth.get(ym)?.expenseArs ?? 0)),
+        tone: 'text-[var(--red)]',
+      },
+      {
+        label: 'Egresos en dólares',
+        values: months.map((ym) => formatUsd(budgetByMonth.get(ym)?.expenseUsd ?? 0)),
+        tone: 'text-[var(--muted)]',
+      },
+      {
+        label: 'Egresos en dólares convertidos a pesos',
+        values: months.map((ym) => formatArs((budgetByMonth.get(ym)?.expenseUsd ?? 0) * rate)),
+        tone: 'text-[var(--muted)]',
+      },
+      {
+        label: 'Egresos totales en pesos',
+        values: months.map((ym) => {
+          const b = budgetByMonth.get(ym);
+          return formatArs((b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate);
+        }),
+        tone: 'text-[var(--red)] font-semibold',
+        isTotal: true,
+      },
+      {
+        label: 'Ahorro neto',
+        values: months.map((ym) => {
+          const b = budgetByMonth.get(ym);
+          const totalOut = (b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate;
+          return formatArs((b?.income ?? 0) - totalOut);
+        }),
+        tone: 'text-[var(--text)] font-semibold',
+        isTotal: true,
+      },
+      {
+        label: 'Tasa de ahorro',
+        values: months.map((ym) => {
+          const b = budgetByMonth.get(ym);
+          if (!b || b.income <= 0) return formatPercent(0);
+          const totalOut = b.expenseArs + b.expenseUsd * rate;
+          return formatPercent(((b.income - totalOut) / b.income) * 100);
+        }),
+        tone: 'text-[var(--navy)]',
+      },
+      {
+        label: 'Impuestos y percepciones (% de egresos)',
+        values: months.map((ym) => {
+          const b = budgetByMonth.get(ym);
+          if (!b || b.expenseArs <= 0) return formatPercent(0);
+          return formatPercent((b.tax / b.expenseArs) * 100);
+        }),
+        tone: 'text-[var(--muted)]',
+      },
+    ];
+    return q ? rows.filter((r) => r.label.toLowerCase().includes(q)) : rows;
+  }, [comparison, q]);
+
+  const incomeCats = comparison.incomeCategories.filter((c) => !q || c.toLowerCase().includes(q));
+  const expenseCats = comparison.expenseCategories.filter((c) => !q || c.toLowerCase().includes(q));
+
+  return (
+    <div className="site-budget-layout space-y-6 rounded-2xl p-1">
+      <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
+            Tipo de cambio · {formatArs(comparison.rate)} por USD
+          </p>
+          <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
+            Presupuesto mensual
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenBudgetEditor}
+          className="rounded-lg border border-[#40506a] bg-[#283b55] px-3.5 py-2 text-xs font-medium text-[#f1f5fd] hover:bg-[#314663]"
+        >
+          Editar ingresos y egresos presupuestados
+        </button>
+      </header>
+
+      <PeriodFilterBar
+        filter={periodFilter}
+        onApply={onApplyPeriod}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+      />
+
+      <div className="site-table-wrap">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-[var(--line)] bg-[var(--table-head,#283b55)] text-xs font-medium text-[var(--muted)]">
+              <th className="sticky left-0 z-10 bg-[var(--table-head,#283b55)] px-3.5 py-2.5 text-left whitespace-nowrap">
+                Concepto
+              </th>
+              {comparison.months.map((ym) => (
+                <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                  {formatMonthLabel(ym, 'numeric')}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {matrixRows.map((row, idx) => (
+              <tr
+                key={row.label}
+                className={`border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#314663)] ${
+                  row.isTotal
+                    ? 'bg-[var(--table-total,#254254)]'
+                    : idx % 2 === 1
+                    ? 'bg-[var(--table-zebra,#233247)]'
+                    : ''
+                }`}
+              >
+                <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap font-medium text-[var(--text)]">
+                  {row.label}
+                </td>
+                {row.values.map((val, i) => (
+                  <td
+                    key={comparison.months[i]}
+                    className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${row.tone}`}
+                  >
+                    {val}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <SiteDetailsAccordion title="Ingresos por categoría" count={incomeCats.length}>
+        <div className="site-table-wrap">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-[var(--line)] bg-[var(--table-head,#283b55)] text-xs font-medium text-[var(--muted)]">
+                <th className="sticky left-0 z-10 bg-[var(--table-head,#283b55)] px-3.5 py-2.5 text-left">
+                  Concepto
+                </th>
+                {comparison.months.map((ym) => (
+                  <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                    {formatMonthLabel(ym, 'numeric')}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {incomeCats.map((cat) => (
+                <tr key={cat} className="border-b border-[var(--line)] last:border-b-0">
+                  <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
+                    {cat}
+                  </td>
+                  {comparison.months.map((ym) => (
+                    <td key={ym} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--green)]">
+                      {formatArs(comparison.budgetByMonth.get(ym)?.incomeCats.get(cat) ?? 0)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SiteDetailsAccordion>
+
+      <SiteDetailsAccordion title="Egresos por categoría" count={expenseCats.length}>
+        <div className="space-y-4">
+          <div className="site-table-wrap">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[var(--line)] bg-[var(--table-head,#283b55)] text-xs font-medium text-[var(--muted)]">
+                  <th className="sticky left-0 z-10 bg-[var(--table-head,#283b55)] px-3.5 py-2.5 text-left">
+                    Concepto
+                  </th>
+                  {comparison.months.map((ym) => (
+                    <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                      {formatMonthLabel(ym, 'numeric')}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {expenseCats.map((cat) => (
+                  <tr key={cat} className="border-b border-[var(--line)] last:border-b-0">
+                    <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
+                      {cat}
+                    </td>
+                    {comparison.months.map((ym) => (
+                      <td key={ym} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--red)]">
+                        {formatArs(comparison.budgetByMonth.get(ym)?.expenseCats.get(cat) ?? 0)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <SiteDetailsAccordion
+            title="Cronograma de cuotas y vencimientos"
+            count={(dataset.cashSnapshot?.plans.length ?? 0) + (dataset.cashSnapshot?.bills.length ?? 0)}
+          >
+            <p className="text-xs text-[var(--muted)]">
+              Incluye {dataset.cashSnapshot?.plans.length ?? 0} resúmenes de tarjeta y{' '}
+              {dataset.cashSnapshot?.bills.length ?? 0} facturas/cuotas con vencimiento programado.
+            </p>
+          </SiteDetailsAccordion>
+        </div>
+      </SiteDetailsAccordion>
+    </div>
+  );
+};

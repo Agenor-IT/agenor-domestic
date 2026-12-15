@@ -14,6 +14,12 @@ import type { TransactionSubmitData } from './presentation/components/Transactio
 import type { TransactionItem } from './presentation/components/TransactionsPanel';
 
 // Lazy-loaded secondary panels and heavy modals
+const ResumenView = React.lazy(() => import('./presentation/components/site/ResumenView').then(m => ({ default: m.ResumenView })));
+const FlujoView = React.lazy(() => import('./presentation/components/site/FlujoView').then(m => ({ default: m.FlujoView })));
+const HistoricoView = React.lazy(() => import('./presentation/components/site/HistoricoView').then(m => ({ default: m.HistoricoView })));
+const PresupuestoView = React.lazy(() => import('./presentation/components/site/PresupuestoView').then(m => ({ default: m.PresupuestoView })));
+const PresupuestoVsHistoricoView = React.lazy(() => import('./presentation/components/site/PresupuestoVsHistoricoView').then(m => ({ default: m.PresupuestoVsHistoricoView })));
+const DiarioView = React.lazy(() => import('./presentation/components/site/DiarioView').then(m => ({ default: m.DiarioView })));
 const DebtsPage = React.lazy(() => import('../deudas/presentation/DebtsPage').then(m => ({ default: m.DebtsPage })));
 const CreditorsPage = React.lazy(() => import('../acreedores/presentation/CreditorsPage').then(m => ({ default: m.CreditorsPage })));
 const MonthlyCashPanel = React.lazy(() => import('./presentation/components/MonthlyCashPanel').then(m => ({ default: m.MonthlyCashPanel })));
@@ -64,6 +70,11 @@ import { ProjectCashFlowUseCase } from './application/ProjectCashFlowUseCase';
 import { PaymentMethodType, CustomPaymentMethod } from './domain/shared/PaymentMethod';
 import { SupabaseDomTransactionRepository } from './infrastructure/SupabaseDomTransactionRepository';
 import { SupabaseDomAccountingRepository } from './infrastructure/SupabaseDomAccountingRepository';
+import { SupabaseDomFixedAssetRepository } from './infrastructure/SupabaseDomFixedAssetRepository';
+import { supabaseDebtRepository } from '../deudas/infrastructure/supabaseDebtRepository';
+import { supabaseCreditorRepository } from '../acreedores/infrastructure/supabaseCreditorRepository';
+import { createDefaultPeriodFilter, PeriodFilterState } from './domain/shared/PeriodFilter';
+import type { DiarioBookId, DomesticSiteDataset } from './application/site/SiteAnalyticsSelectors';
 import { useDomesticAccess } from './presentation/auth/DomesticAuthGate';
 import { DomAccountDTO } from './domain/repositories/IAccountingRepository';
 import { Money } from './domain/shared/Money';
@@ -73,15 +84,16 @@ import { INITIAL_MONTHS } from './domain/shared/initialSeedData';
 export const App: React.FC = () => {
   const { email, personaPadreId, signOut } = useDomesticAccess();
   const { darkMode, toggleDarkMode } = useDarkMode();
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [currentTab, setCurrentTab] = useState<string>('resumen');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilterState>(() => createDefaultPeriodFilter());
   const [plannerView, setPlannerView] = useState<'tarjetas' | 'vencimientos' | 'presupuesto'>('tarjetas');
   const [assetsView, setAssetsView] = useState<'bienes_uso' | 'consumo'>('bienes_uso');
   const [accountingView, setAccountingView] = useState<'balance' | 'cierre_rt6' | 'parametros'>('balance');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   const handleTabChange = (tab: string) => {
-    if (tab === 'dashboard' || tab === 'home') {
-      setCurrentTab('dashboard');
+    if (tab === 'resumen' || tab === 'dashboard' || tab === 'home') {
+      setCurrentTab('resumen');
     } else if (tab === 'transacciones' || tab === 'billetera') {
       setCurrentTab('billetera');
           } else if (tab === 'planificador' || tab === 'tarjetas') {
@@ -90,7 +102,7 @@ export const App: React.FC = () => {
     } else if (tab === 'atrasos' || tab === 'vencimientos') {
       setCurrentTab('planificador');
       setPlannerView('vencimientos');
-    } else if (tab === 'egresos' || tab === 'fuentes_ingresos' || tab === 'presupuesto') {
+    } else if (tab === 'presupuesto-editor' || tab === 'egresos' || tab === 'fuentes_ingresos') {
       setCurrentTab('planificador');
       setPlannerView('presupuesto');
     } else if (tab === 'patrimonio' || tab === 'bienes_uso') {
@@ -160,6 +172,9 @@ export const App: React.FC = () => {
   const monthlyCashRepo = useMemo(() => new SupabaseDomMonthlyCashRepository(), []);
   const accountingRepo = useMemo(() => new SupabaseDomAccountingRepository(), []);
   const expenseRepo = useMemo(() => new SupabaseDomExpenseRepository(), []);
+  const fixedAssetRepo = useMemo(() => new SupabaseDomFixedAssetRepository(), []);
+  const debtRepo = useMemo(() => supabaseDebtRepository(personaPadreId), [personaPadreId]);
+  const creditorRepo = useMemo(() => supabaseCreditorRepository(personaPadreId), [personaPadreId]);
 
   const venturesQuery = useDomesticVentures(personaPadreId);
   const dbVentures = useMemo(() => venturesQuery.isSuccess ? venturesQuery.data : [], [venturesQuery.isSuccess, venturesQuery.data]);
@@ -168,6 +183,51 @@ export const App: React.FC = () => {
     queryFn: () => expenseRepo.getExpenses(personaPadreId),
   });
   const dbExpenses = useMemo<DomExpenseDTO[]>(() => budgetExpenses.data ?? [], [budgetExpenses.data]);
+
+  const journalQuery = useQuery({
+    queryKey: ['domestic', 'journal-entries', personaPadreId, adjustments._refresh || 0],
+    queryFn: () => accountingRepo.getJournalEntries(personaPadreId),
+  });
+  const debtsQuery = useQuery({
+    queryKey: ['domestic', 'debts', personaPadreId],
+    queryFn: () => debtRepo.list(),
+  });
+  const creditorsQuery = useQuery({
+    queryKey: ['domestic', 'creditors', personaPadreId],
+    queryFn: () => creditorRepo.list(),
+  });
+  const fixedAssetsQuery = useQuery({
+    queryKey: ['domestic', 'fixed-assets', personaPadreId],
+    queryFn: () => fixedAssetRepo.getFixedAssets(personaPadreId),
+  });
+  const cashSnapshotQuery = useQuery({
+    queryKey: ['domestic', 'cash-snapshot', personaPadreId],
+    queryFn: () => monthlyCashRepo.getSnapshot(personaPadreId),
+  });
+
+  const siteDataset = useMemo<DomesticSiteDataset>(() => ({
+    accounts: dbAccounts,
+    transactions,
+    journalEntries: journalQuery.data ?? [],
+    ventures: dbVentures,
+    expenses: dbExpenses,
+    debts: debtsQuery.data ?? [],
+    creditors: creditorsQuery.data ?? [],
+    fixedAssets: fixedAssetsQuery.data ?? [],
+    cashSnapshot: cashSnapshotQuery.data ?? null,
+    periodFilter,
+  }), [
+    dbAccounts,
+    transactions,
+    journalQuery.data,
+    dbVentures,
+    dbExpenses,
+    debtsQuery.data,
+    creditorsQuery.data,
+    fixedAssetsQuery.data,
+    cashSnapshotQuery.data,
+    periodFilter,
+  ]);
 
   const refreshAccounts = () => {
     setAccountsLoading(true);
@@ -537,7 +597,7 @@ export const App: React.FC = () => {
   const cardDebt = cardDebtBalance == null ? null : Money.fromAmount(cardDebtBalance);
 
   return (
-    <div className="flex min-h-dvh min-w-0 bg-[#F4F6F8] dark:bg-[#070D1B] text-[#172033] dark:text-gray-100 transition-colors duration-300">
+    <div className="flex min-h-dvh min-w-0 bg-[#F4F6F8] dark:bg-[#101216] text-[#172033] dark:text-[#f3f4f7] transition-colors duration-200">
       <Sidebar
         currentTab={currentTab}
         onTabChange={handleTabChange}
@@ -550,6 +610,8 @@ export const App: React.FC = () => {
         onOpenVoice={voice.open}
         voiceActive={voice.active}
         voiceVisible={voice.visible}
+        onNewTransaction={() => handleOpenNewTransactionModal()}
+        onOpenReceipt={openReceiptCamera}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -566,12 +628,59 @@ export const App: React.FC = () => {
         />
 
         <main id="main-content" className="flex-1 min-w-0 w-full px-3 pt-[max(1rem,env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-5 lg:px-6 lg:pt-6 lg:pb-8 xl:px-8 2xl:px-10">
-          {/* 0. MÓDULO HOME (TODO LIST MINIMALISTA) */}
+          <Suspense fallback={<PanelSkeleton />}>
+          {currentTab === 'resumen' && (
+            <ResumenView
+              dataset={siteDataset}
+              periodFilter={periodFilter}
+              onApplyPeriod={setPeriodFilter}
+              onNavigate={handleTabChange}
+              onNewTransaction={() => handleOpenNewTransactionModal()}
+            />
+          )}
+          {currentTab === 'flujo' && (
+            <FlujoView
+              dataset={siteDataset}
+              periodFilter={periodFilter}
+              onApplyPeriod={setPeriodFilter}
+              onOpenCardsPlanner={() => handleTabChange('planificador')}
+            />
+          )}
+          {currentTab === 'historico' && (
+            <HistoricoView
+              dataset={siteDataset}
+              periodFilter={periodFilter}
+              onApplyPeriod={setPeriodFilter}
+            />
+          )}
+          {currentTab === 'presupuesto' && (
+            <PresupuestoView
+              dataset={siteDataset}
+              periodFilter={periodFilter}
+              onApplyPeriod={setPeriodFilter}
+              onOpenBudgetEditor={() => handleTabChange('presupuesto-editor')}
+            />
+          )}
+          {currentTab === 'presupuesto-vs-historico' && (
+            <PresupuestoVsHistoricoView
+              dataset={siteDataset}
+              periodFilter={periodFilter}
+              onApplyPeriod={setPeriodFilter}
+            />
+          )}
+          {currentTab.startsWith('diario/') && (
+            <DiarioView
+              book={currentTab.replace('diario/', '') as DiarioBookId}
+              dataset={siteDataset}
+              periodFilter={periodFilter}
+              onApplyPeriod={setPeriodFilter}
+              onNewTransaction={() => handleOpenNewTransactionModal()}
+              onOpenAdjustment={() => setIsAdjustmentModalOpen(true)}
+            />
+          )}
           {currentTab === 'dashboard' && (
             <HomeDueTasksPanel onOpenExpenses={() => handleTabChange('egresos')} refreshKey={adjustments._refresh || 0} />
           )}
-
-          <Suspense fallback={<PanelSkeleton />}>
           {currentTab === 'deudas' && <DebtsPage key={personaPadreId} personaPadreId={personaPadreId} />}
           {currentTab === 'acreedores' && <CreditorsPage key={personaPadreId} tenant={personaPadreId} />}
 

@@ -1,0 +1,268 @@
+import React, { useMemo, useState } from 'react';
+import {
+  DomesticSiteDataset,
+  selectDiarioRows,
+  selectMonthlyComparison,
+} from '../../../application/site/SiteAnalyticsSelectors';
+import {
+  PeriodFilterState,
+  formatDateShort,
+  formatMonthLabel,
+} from '../../../domain/shared/PeriodFilter';
+import { PeriodFilterBar } from './PeriodFilterBar';
+import {
+  SiteColumn,
+  SiteDetailsAccordion,
+  SiteSortableTable,
+  formatArs,
+  formatPercent,
+} from './SitePrimitives';
+
+interface HistoricoViewProps {
+  dataset: DomesticSiteDataset;
+  periodFilter: PeriodFilterState;
+  onApplyPeriod: (next: PeriodFilterState) => void;
+}
+
+export const HistoricoView: React.FC<HistoricoViewProps> = ({
+  dataset,
+  periodFilter,
+  onApplyPeriod,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [drilldown, setDrilldown] = useState<'ingresos' | 'egresos' | null>(null);
+
+  const currentYear = new Date().getFullYear();
+  const startYm = `${currentYear - 1}-10`;
+  const comparison = useMemo(() => selectMonthlyComparison(dataset, startYm), [dataset, startYm]);
+  const q = searchQuery.trim().toLowerCase();
+
+  const drilldownRows = useMemo(() => {
+    if (!drilldown) return [];
+    return selectDiarioRows(dataset, drilldown);
+  }, [dataset, drilldown]);
+
+  const summaryRows = useMemo(() => {
+    const { months, actualByMonth } = comparison;
+    const rows = [
+      {
+        key: 'ingresos',
+        label: 'Ingresos',
+        action: () => setDrilldown('ingresos'),
+        actionTitle: 'Ver diario de ingresos',
+        values: months.map((ym) => actualByMonth.get(ym)?.income ?? 0),
+        format: (v: number) => formatArs(v),
+        tone: 'text-[var(--green)]',
+      },
+      {
+        key: 'egresos',
+        label: 'Egresos',
+        action: () => setDrilldown('egresos'),
+        actionTitle: 'Ver diario de egresos',
+        values: months.map((ym) => actualByMonth.get(ym)?.expense ?? 0),
+        format: (v: number) => formatArs(v),
+        tone: 'text-[var(--red)]',
+      },
+      {
+        key: 'ahorro',
+        label: 'Ahorro neto',
+        values: months.map((ym) => {
+          const b = actualByMonth.get(ym);
+          return (b?.income ?? 0) - (b?.expense ?? 0);
+        }),
+        format: (v: number) => formatArs(v),
+        tone: 'text-[var(--text)] font-semibold',
+      },
+      {
+        key: 'tasa',
+        label: 'Tasa de ahorro',
+        values: months.map((ym) => {
+          const b = actualByMonth.get(ym);
+          if (!b || b.income <= 0) return 0;
+          return ((b.income - b.expense) / b.income) * 100;
+        }),
+        format: (v: number) => formatPercent(v),
+        tone: 'text-[var(--navy)]',
+      },
+      {
+        key: 'impuestos',
+        label: 'Impuestos y percepciones (% de egresos)',
+        values: months.map((ym) => {
+          const b = actualByMonth.get(ym);
+          if (!b || b.expense <= 0) return 0;
+          return (b.tax / b.expense) * 100;
+        }),
+        format: (v: number) => formatPercent(v),
+        tone: 'text-[var(--muted)]',
+      },
+    ];
+    return q ? rows.filter((r) => r.label.toLowerCase().includes(q)) : rows;
+  }, [comparison, q]);
+
+  const drilldownCols: SiteColumn<(typeof drilldownRows)[number]>[] = [
+    { key: 'date', label: 'Fecha', sortValue: (r) => r.date, render: (r) => formatDateShort(r.date) },
+    { key: 'concept', label: 'Concepto', sortValue: (r) => r.concept, render: (r) => r.concept },
+    { key: 'account', label: 'Cuenta', sortValue: (r) => r.account, render: (r) => r.account },
+    { key: 'debit', label: 'Debe', align: 'right', sortValue: (r) => r.debit, render: (r) => formatArs(r.debit) },
+    { key: 'credit', label: 'Haber', align: 'right', sortValue: (r) => r.credit, render: (r) => formatArs(r.credit) },
+    { key: 'balance', label: 'Saldo', align: 'right', sortValue: (r) => r.balance, render: (r) => formatArs(r.balance) },
+  ];
+
+  const incomeCats = comparison.incomeCategories.filter((c) => !q || c.toLowerCase().includes(q));
+  const expenseCats = comparison.expenseCategories.filter((c) => !q || c.toLowerCase().includes(q));
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">Evolución real</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">Histórico</h1>
+      </header>
+
+      <PeriodFilterBar
+        filter={periodFilter}
+        onApply={onApplyPeriod}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+      />
+
+      <div className={`grid gap-6 ${drilldown ? 'xl:grid-cols-12' : 'grid-cols-1'}`}>
+        <div className={drilldown ? 'xl:col-span-7 space-y-6' : 'space-y-6'}>
+          <div className="site-table-wrap">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[var(--line)] bg-[var(--table-head,#202633)] text-xs font-medium text-[var(--muted)]">
+                  <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left whitespace-nowrap">
+                    Concepto
+                  </th>
+                  {comparison.months.map((ym) => (
+                    <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                      {formatMonthLabel(ym, 'numeric')}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {summaryRows.map((row) => (
+                  <tr key={row.key} className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]">
+                    <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap">
+                      {row.action ? (
+                        <button
+                          type="button"
+                          onClick={row.action}
+                          title={row.actionTitle}
+                          className="font-medium text-[var(--navy)] hover:underline"
+                        >
+                          {row.label}
+                        </button>
+                      ) : (
+                        <span className="font-medium text-[var(--text)]">{row.label}</span>
+                      )}
+                    </td>
+                    {row.values.map((v, i) => (
+                      <td
+                        key={comparison.months[i]}
+                        className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${row.tone}`}
+                      >
+                        {row.format(v)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <SiteDetailsAccordion title="Ingresos por categoría" count={incomeCats.length}>
+            <div className="site-table-wrap">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--line)] bg-[var(--table-head,#202633)] text-xs font-medium text-[var(--muted)]">
+                    <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left">
+                      Concepto
+                    </th>
+                    {comparison.months.map((ym) => (
+                      <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                        {formatMonthLabel(ym, 'numeric')}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {incomeCats.map((cat) => (
+                    <tr key={cat} className="border-b border-[var(--line)] last:border-b-0">
+                      <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
+                        {cat}
+                      </td>
+                      {comparison.months.map((ym) => (
+                        <td key={ym} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--green)]">
+                          {formatArs(comparison.actualByMonth.get(ym)?.incomeCats.get(cat) ?? 0)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SiteDetailsAccordion>
+
+          <SiteDetailsAccordion title="Egresos por categoría" count={expenseCats.length}>
+            <div className="site-table-wrap">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--line)] bg-[var(--table-head,#202633)] text-xs font-medium text-[var(--muted)]">
+                    <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left">
+                      Concepto
+                    </th>
+                    {comparison.months.map((ym) => (
+                      <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                        {formatMonthLabel(ym, 'numeric')}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {expenseCats.map((cat) => (
+                    <tr key={cat} className="border-b border-[var(--line)] last:border-b-0">
+                      <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
+                        {cat}
+                      </td>
+                      {comparison.months.map((ym) => (
+                        <td key={ym} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--red)]">
+                          {formatArs(comparison.actualByMonth.get(ym)?.expenseCats.get(cat) ?? 0)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SiteDetailsAccordion>
+        </div>
+
+        {drilldown && (
+          <aside id="diario-historico" className="xl:col-span-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-[var(--text)]">
+                {drilldown === 'ingresos' ? 'Diario de ingresos' : 'Diario de egresos'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDrilldown(null)}
+                className="text-xs font-medium text-[var(--muted)] hover:text-[var(--text)]"
+              >
+                Cerrar panel
+              </button>
+            </div>
+            <SiteSortableTable
+              rows={drilldownRows}
+              columns={drilldownCols}
+              getRowKey={(r) => r.id}
+              initialSortKey="date"
+              initialSortDir="desc"
+            />
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+};

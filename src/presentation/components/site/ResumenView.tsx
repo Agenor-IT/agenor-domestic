@@ -1,0 +1,472 @@
+import React, { useMemo, useState } from 'react';
+import {
+  DomesticSiteDataset,
+  selectFlowProjection,
+  selectResumenData,
+} from '../../../application/site/SiteAnalyticsSelectors';
+import {
+  PeriodFilterState,
+  formatDateShort,
+  formatMonthLabel,
+  resolvePeriodRange,
+} from '../../../domain/shared/PeriodFilter';
+import { PeriodFilterBar } from './PeriodFilterBar';
+import {
+  SiteColumn,
+  SiteDetailsAccordion,
+  SiteSortableTable,
+  formatArs,
+  formatUsd,
+} from './SitePrimitives';
+
+interface ResumenViewProps {
+  dataset: DomesticSiteDataset;
+  periodFilter: PeriodFilterState;
+  onApplyPeriod: (next: PeriodFilterState) => void;
+  onNavigate: (tab: string) => void;
+  onNewTransaction: () => void;
+}
+
+export const ResumenView: React.FC<ResumenViewProps> = ({
+  dataset,
+  periodFilter,
+  onApplyPeriod,
+  onNavigate,
+  onNewTransaction,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const currentYm = new Date().toISOString().slice(0, 7);
+  const periodInfo = useMemo(() => resolvePeriodRange(periodFilter), [periodFilter]);
+  const resumen = useMemo(() => selectResumenData(dataset), [dataset]);
+  const flow = useMemo(() => selectFlowProjection(dataset, currentYm), [dataset, currentYm]);
+
+  const maxEvolution = useMemo(() => {
+    const vals = resumen.monthlyEvolution.flatMap((m) => [m.income, m.expense]);
+    return Math.max(1, ...vals);
+  }, [resumen.monthlyEvolution]);
+
+  const q = searchQuery.trim().toLowerCase();
+
+  const filteredProviders = useMemo(() => {
+    if (!q) return resumen.providers;
+    return resumen.providers.filter(
+      (p) => p.name.toLowerCase().includes(q) || p.identification.toLowerCase().includes(q)
+    );
+  }, [resumen.providers, q]);
+
+  const creditorCols: SiteColumn<(typeof resumen.creditorRows)[number]>[] = [
+    { key: 'name', label: 'Acreedor', sortValue: (r) => r.name, render: (r) => r.name },
+    {
+      key: 'balanceArs',
+      label: 'Saldo ARS',
+      align: 'right',
+      sortValue: (r) => r.balanceArs,
+      render: (r) => formatArs(r.balanceArs),
+    },
+    {
+      key: 'balanceUsd',
+      label: 'Saldo USD',
+      align: 'right',
+      sortValue: (r) => r.balanceUsd,
+      render: (r) => formatUsd(r.balanceUsd),
+    },
+    { key: 'note', label: 'Aclaración', sortValue: (r) => r.note, render: (r) => r.note },
+  ];
+
+  const providerCols: SiteColumn<(typeof filteredProviders)[number]>[] = [
+    { key: 'name', label: 'Proveedor / identificación', sortValue: (r) => r.name, render: (r) => r.name },
+    {
+      key: 'movements',
+      label: 'Movimientos',
+      align: 'right',
+      sortValue: (r) => r.movements,
+      render: (r) => r.movements,
+    },
+    {
+      key: 'expensesArs',
+      label: 'Egresos ARS',
+      align: 'right',
+      sortValue: (r) => r.expensesArs,
+      render: (r) => <span className="text-[var(--red)]">{formatArs(r.expensesArs)}</span>,
+    },
+    {
+      key: 'expensesUsd',
+      label: 'Egresos USD',
+      align: 'right',
+      sortValue: (r) => r.expensesUsd,
+      render: (r) => formatUsd(r.expensesUsd),
+    },
+    {
+      key: 'lastDate',
+      label: 'Último egreso',
+      sortValue: (r) => r.lastDate,
+      render: (r) => (r.lastDate ? formatDateShort(r.lastDate) : '—'),
+    },
+    {
+      key: 'identification',
+      label: 'Identificación',
+      sortValue: (r) => r.identification,
+      render: (r) => (
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+            r.identification === 'Identificado'
+              ? 'bg-[var(--greenSoft)] text-[var(--green)]'
+              : 'bg-[var(--redSoft)] text-[var(--warn,#f1c27b)]'
+          }`}
+        >
+          {r.identification}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
+            {periodInfo.label}
+          </p>
+          <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
+            Resumen financiero
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--muted)]">
+          <span>Datos en vivo · Supabase</span>
+          <button
+            type="button"
+            onClick={onNewTransaction}
+            className="rounded-lg border border-[#3b507a] bg-[#1b2437] px-3 py-1.5 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
+          >
+            + Nuevo movimiento
+          </button>
+        </div>
+      </header>
+
+      <PeriodFilterBar
+        filter={periodFilter}
+        onApply={onApplyPeriod}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+      />
+
+      {/* Top 5 KPIs */}
+      <section aria-label="Indicadores principales" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="site-hero-card p-4">
+          <p className="text-xs font-medium text-[var(--muted)]">Disponible</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--text)] tabular-nums">
+            {formatArs(resumen.disponibleArs)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)] tabular-nums">
+            Caja y banco · {formatUsd(resumen.disponibleUsd)} aparte
+          </p>
+        </div>
+
+        <div className="site-card p-4">
+          <p className="text-xs font-medium text-[var(--muted)]">Resultado del período</p>
+          <p
+            className={`mt-1.5 text-2xl font-semibold tracking-tight tabular-nums ${
+              resumen.resultadoPeriodo >= 0 ? 'text-[var(--green)]' : 'text-[var(--red)]'
+            }`}
+          >
+            {formatArs(resumen.resultadoPeriodo)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Ingresos menos gastos registrados en pesos</p>
+        </div>
+
+        <div className="site-card p-4">
+          <p className="text-xs font-medium text-[var(--muted)]">Ingresos</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--green)] tabular-nums">
+            {formatArs(resumen.ingresosPeriodo)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Registrados en el período</p>
+        </div>
+
+        <div className="site-card p-4">
+          <p className="text-xs font-medium text-[var(--muted)]">Gastos</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--red)] tabular-nums">
+            {formatArs(resumen.gastosPeriodo)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Egresos registrados del período</p>
+        </div>
+
+        <div className="site-card p-4">
+          <p className="text-xs font-medium text-[var(--muted)]">Cuotas próximas</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--warn,#f1c27b)] tabular-nums">
+            {formatArs(resumen.cuotasProximas)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Pasivo registrado (tarjetas y deudas)</p>
+        </div>
+      </section>
+
+      {/* Flujo de caja & Deudas */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="site-card p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-[var(--text)]">Flujo de caja</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('flujo')}
+              className="text-xs font-medium text-[var(--navy)] hover:underline"
+            >
+              Ver proyección completa
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3">
+              <p className="text-xs text-[var(--muted)]">Cierre proyectado</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-[var(--text)]">
+                {formatArs(flow.arsCols[0]?.saldoFinal ?? resumen.disponibleArs)}
+              </p>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                Saldo estimado · {formatMonthLabel(currentYm, 'short')}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3">
+              <p className="text-xs text-[var(--muted)]">Saldo proyectado por mes</p>
+              <ul className="mt-1.5 space-y-1 text-xs tabular-nums">
+                {flow.arsCols.slice(1, 4).map((col) => (
+                  <li key={col.ym} className="flex items-center justify-between">
+                    <span className="text-[var(--muted)]">{formatMonthLabel(col.ym, 'short')}</span>
+                    <span className="font-medium text-[var(--text)]">{formatArs(col.saldoFinal)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div className="site-warn-card p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-[var(--text)]">Deudas</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('deudas')}
+              className="text-xs font-medium text-[var(--navy)] hover:underline"
+            >
+              Gestionar deudas
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3">
+              <p className="text-xs text-[var(--muted)]">
+                {resumen.debts[0]?.creditor || 'Deuda principal'}
+              </p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-[var(--warn,#f1c27b)]">
+                {formatArs(resumen.debts[0]?.balance ?? 0)}
+              </p>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                {resumen.debts[0] ? `${resumen.debts[0].type} · Saldo pendiente` : 'Sin deudas registradas'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3">
+              <p className="text-xs text-[var(--muted)]">Pasivo total registrado</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-[var(--text)]">
+                {formatArs(resumen.totalDebtBalance + resumen.cardDebt)}
+              </p>
+              <p className="mt-1 text-xs text-[var(--muted)]">Deudas + saldo tarjeta</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Ingresos y gastos: Evolución mensual + Top categorías */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold text-[var(--text)]">Ingresos y gastos</h2>
+          <button
+            type="button"
+            onClick={() => onNavigate('historico')}
+            className="text-xs font-medium text-[var(--navy)] hover:underline"
+          >
+            Ver histórico
+          </button>
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="site-card p-4">
+            <h3 className="text-sm font-semibold text-[var(--text)]">Evolución mensual en pesos</h3>
+            <div className="mt-4 flex h-40 items-end justify-around gap-2 border-b border-[var(--line)] pb-2">
+              {resumen.monthlyEvolution.length === 0 ? (
+                <p className="self-center text-xs text-[var(--muted)]">Sin movimientos registrados</p>
+              ) : (
+                resumen.monthlyEvolution.map((m) => (
+                  <div key={m.ym} className="flex flex-1 flex-col items-center gap-1">
+                    <div className="flex h-32 w-full items-end justify-center gap-1">
+                      <div
+                        title={`Ingresos: ${formatArs(m.income)}`}
+                        style={{ height: `${Math.max(4, (m.income / maxEvolution) * 100)}%` }}
+                        className="w-3 rounded-t bg-[var(--green)]"
+                      />
+                      <div
+                        title={`Gastos: ${formatArs(m.expense)}`}
+                        style={{ height: `${Math.max(4, (m.expense / maxEvolution) * 100)}%` }}
+                        className="w-3 rounded-t bg-[var(--red)]"
+                      />
+                    </div>
+                    <span className="text-[11px] text-[var(--muted)]">{m.label}</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="mt-2 flex items-center gap-4 text-xs text-[var(--muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-[var(--green)]" /> Ingresos
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-[var(--red)]" /> Gastos
+              </span>
+            </div>
+          </div>
+
+          <div className="site-card p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-[var(--text)]">Principales ingresos</h3>
+            {resumen.topIncomes.length === 0 ? (
+              <p className="text-xs text-[var(--muted)]">Sin ingresos en el período</p>
+            ) : (
+              <ul className="space-y-2.5">
+                {resumen.topIncomes.map((item) => (
+                  <li key={item.name} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="truncate text-[var(--text)]">{item.name}</span>
+                      <span className="font-medium tabular-nums text-[var(--green)]">{formatArs(item.amount)}</span>
+                    </div>
+                    <meter value={item.percent} min={0} max={100} className="h-1.5 w-full accent-[var(--green)]" />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="site-card p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-[var(--text)]">Principales gastos</h3>
+            {resumen.topExpenses.length === 0 ? (
+              <p className="text-xs text-[var(--muted)]">Sin gastos en el período</p>
+            ) : (
+              <ul className="space-y-2.5">
+                {resumen.topExpenses.map((item) => (
+                  <li key={item.name} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="truncate text-[var(--text)]">{item.name}</span>
+                      <span className="font-medium tabular-nums text-[var(--red)]">{formatArs(item.amount)}</span>
+                    </div>
+                    <meter value={item.percent} min={0} max={100} className="h-1.5 w-full accent-[var(--red)]" />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Patrimonio y liquidez + Acreedores */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="site-card p-4 space-y-3">
+          <h2 className="text-base font-semibold text-[var(--text)]">Patrimonio y liquidez</h2>
+          <div className="rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3">
+            <p className="text-xs text-[var(--muted)]">Patrimonio neto registrado</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
+              {formatArs(resumen.patrimonioNeto)}
+            </p>
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              {formatUsd(resumen.disponibleUsd)} aparte
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-[var(--muted)]">Dinero disponible por cuenta</p>
+            <ul className="divide-y divide-[var(--line)] text-xs tabular-nums">
+              {resumen.accountLiquidity.map((acc) => (
+                <li key={acc.code} className="flex items-center justify-between py-1.5">
+                  <span className="text-[var(--text)]">{acc.name}</span>
+                  <span className="font-medium text-[var(--text)]">
+                    {acc.balanceUsd !== 0 ? formatUsd(acc.balanceUsd) : formatArs(acc.balanceArs)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-[var(--text)]">Acreedores</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('acreedores')}
+              className="text-xs font-medium text-[var(--navy)] hover:underline"
+            >
+              Ver acreedores
+            </button>
+          </div>
+          <SiteSortableTable
+            rows={resumen.creditorRows}
+            columns={creditorCols}
+            getRowKey={(r) => r.id}
+            emptyMessage="No hay acreedores cargados."
+          />
+        </div>
+      </section>
+
+      {/* Acordeones inferiores: Proveedores, Vehículos, Inmuebles */}
+      <section className="space-y-3">
+        <SiteDetailsAccordion
+          title="Proveedores"
+          subtitle="Egresos acumulados e identificación"
+          count={filteredProviders.length}
+        >
+          <SiteSortableTable
+            rows={filteredProviders}
+            columns={providerCols}
+            getRowKey={(r) => r.name}
+            searchPlaceholder="Buscar en proveedores"
+            searchMatcher={(r, query) =>
+              r.name.toLowerCase().includes(query) || r.identification.toLowerCase().includes(query)
+            }
+            initialSortKey="expensesArs"
+            initialSortDir="desc"
+          />
+        </SiteDetailsAccordion>
+
+        <SiteDetailsAccordion title="Vehículos" count={resumen.vehicles.length}>
+          <SiteSortableTable
+            rows={resumen.vehicles}
+            columns={[
+              { key: 'date', label: 'Fecha', sortValue: (r) => r.acquisitionDate, render: (r) => formatDateShort(r.acquisitionDate) },
+              { key: 'name', label: 'Concepto', sortValue: (r) => r.name, render: (r) => r.name },
+              { key: 'category', label: 'Tipo', sortValue: (r) => r.category, render: (r) => r.category },
+              {
+                key: 'value',
+                label: 'Valor neto',
+                align: 'right',
+                sortValue: (r) => r.acquisitionCost - r.accumulatedDepreciation,
+                render: (r) => formatArs(r.acquisitionCost - r.accumulatedDepreciation),
+              },
+            ]}
+            getRowKey={(r) => r.id}
+            emptyMessage="Sin vehículos registrados en Bienes de Uso."
+          />
+        </SiteDetailsAccordion>
+
+        <SiteDetailsAccordion title="Inmuebles" count={resumen.realEstate.length}>
+          <SiteSortableTable
+            rows={resumen.realEstate}
+            columns={[
+              { key: 'date', label: 'Fecha', sortValue: (r) => r.acquisitionDate, render: (r) => formatDateShort(r.acquisitionDate) },
+              { key: 'name', label: 'Concepto', sortValue: (r) => r.name, render: (r) => r.name },
+              { key: 'category', label: 'Tipo', sortValue: (r) => r.category, render: (r) => r.category },
+              {
+                key: 'value',
+                label: 'Valor neto',
+                align: 'right',
+                sortValue: (r) => r.acquisitionCost - r.accumulatedDepreciation,
+                render: (r) => formatArs(r.acquisitionCost - r.accumulatedDepreciation),
+              },
+            ]}
+            getRowKey={(r) => r.id}
+            emptyMessage="Sin inmuebles registrados en Bienes de Uso."
+          />
+        </SiteDetailsAccordion>
+      </section>
+    </div>
+  );
+};
