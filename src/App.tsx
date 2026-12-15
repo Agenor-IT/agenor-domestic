@@ -335,6 +335,14 @@ export const App: React.FC = () => {
     setIsTransactionModalOpen(true);
   };
 
+  const handleOpenViewTransactionModal = (tx: TransactionItem) => {
+    setNewPurchase(false);
+    setReceiptDraft(null);
+    setEditingTransaction(tx);
+    setTransactionModalMode('ver');
+    setIsTransactionModalOpen(true);
+  };
+
   const handleOpenEditTransactionModal = (tx: TransactionItem) => {
     setNewPurchase(false);
     setReceiptDraft(null);
@@ -676,6 +684,9 @@ export const App: React.FC = () => {
               onApplyPeriod={setPeriodFilter}
               onNewTransaction={() => handleOpenNewTransactionModal()}
               onOpenAdjustment={() => setIsAdjustmentModalOpen(true)}
+              onViewTransaction={handleOpenViewTransactionModal}
+              onEditTransaction={handleOpenEditTransactionModal}
+              onDeleteTransaction={handleDeleteTransaction}
             />
           )}
           {currentTab === 'dashboard' && (

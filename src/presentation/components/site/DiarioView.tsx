@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Eye, Pencil, Trash2, X } from 'lucide-react';
 import {
   DIARIO_BOOKS,
   DiarioBookId,
@@ -6,11 +7,13 @@ import {
   LedgerRow,
   selectDiarioRows,
 } from '../../../application/site/SiteAnalyticsSelectors';
+import type { DomJournalEntryDTO } from '../../../domain/repositories/IAccountingRepository';
 import {
   PeriodFilterState,
   formatDateShort,
   resolvePeriodRange,
 } from '../../../domain/shared/PeriodFilter';
+import type { TransactionItem } from '../TransactionsPanel';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import { SiteColumn, SiteSortableTable, formatArs } from './SitePrimitives';
 
@@ -21,7 +24,12 @@ interface DiarioViewProps {
   onApplyPeriod: (next: PeriodFilterState) => void;
   onNewTransaction: () => void;
   onOpenAdjustment: () => void;
+  onViewTransaction: (tx: TransactionItem) => void;
+  onEditTransaction: (tx: TransactionItem) => void;
+  onDeleteTransaction: (txId: string) => void;
 }
+
+const READONLY_TOOLTIP = 'Solo lectura: asiento contable / anulación (partida doble)';
 
 export const DiarioView: React.FC<DiarioViewProps> = ({
   book,
@@ -30,10 +38,32 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   onApplyPeriod,
   onNewTransaction,
   onOpenAdjustment,
+  onViewTransaction,
+  onEditTransaction,
+  onDeleteTransaction,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [inspectEntry, setInspectEntry] = useState<DomJournalEntryDTO | null>(null);
   const bookMeta = DIARIO_BOOKS.find((b) => b.id === book) ?? DIARIO_BOOKS[0];
   const periodInfo = useMemo(() => resolvePeriodRange(periodFilter), [periodFilter]);
+
+  const txById = useMemo(
+    () => new Map(dataset.transactions.map((tx) => [tx.id, tx])),
+    [dataset.transactions]
+  );
+  const entryById = useMemo(
+    () =>
+      new Map(
+        dataset.journalEntries
+          .filter((e): e is DomJournalEntryDTO & { id: number } => typeof e.id === 'number')
+          .map((e) => [e.id, e])
+      ),
+    [dataset.journalEntries]
+  );
+  const accountById = useMemo(
+    () => new Map(dataset.accounts.map((a) => [a.id, a])),
+    [dataset.accounts]
+  );
 
   const rows = useMemo(() => selectDiarioRows(dataset, book), [dataset, book]);
 
@@ -47,6 +77,22 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
         r.date.toLowerCase().includes(q)
     );
   }, [rows, searchQuery]);
+
+  const handleViewRow = (row: LedgerRow) => {
+    if (row.transactionId) {
+      const tx = txById.get(row.transactionId);
+      if (tx) {
+        onViewTransaction(tx);
+        return;
+      }
+    }
+    if (row.journalEntryId != null) {
+      const entry = entryById.get(row.journalEntryId);
+      if (entry) {
+        setInspectEntry(entry);
+      }
+    }
+  };
 
   const columns: SiteColumn<LedgerRow>[] = [
     { key: 'date', label: 'Fecha', sortValue: (r) => r.date, render: (r) => formatDateShort(r.date) },
@@ -73,7 +119,59 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
       sortValue: (r) => r.balance,
       render: (r) => <span className="font-medium">{formatArs(r.balance)}</span>,
     },
+    {
+      key: 'actions',
+      label: 'Acciones',
+      align: 'right',
+      render: (r) => {
+        const tx = r.transactionId ? txById.get(r.transactionId) : undefined;
+        const canMutate = Boolean(r.canMutate && tx);
+        const canView = Boolean(tx || (r.journalEntryId != null && entryById.has(r.journalEntryId)));
+        return (
+          <div className="inline-flex items-center justify-end gap-1">
+            <button
+              type="button"
+              onClick={() => handleViewRow(r)}
+              disabled={!canView}
+              title={canView ? 'Ver detalle del movimiento / asiento' : 'Detalle no disponible'}
+              aria-label="Ver detalle"
+              className="rounded-md p-1.5 text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--navy)] disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <Eye className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => tx && onEditTransaction(tx)}
+              disabled={!canMutate}
+              title={canMutate ? 'Editar movimiento (revierte y reimputa asiento)' : READONLY_TOOLTIP}
+              aria-label="Editar movimiento"
+              className="rounded-md p-1.5 text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => tx && onDeleteTransaction(tx.id)}
+              disabled={!canMutate}
+              title={canMutate ? 'Anular movimiento (genera contra-asiento)' : READONLY_TOOLTIP}
+              aria-label="Anular movimiento"
+              className="rounded-md p-1.5 text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--red)] disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        );
+      },
+    },
   ];
+
+  const inspectTotals = useMemo(() => {
+    if (!inspectEntry) return { debit: 0, credit: 0 };
+    return inspectEntry.lines.reduce(
+      (acc, l) => ({ debit: acc.debit + l.debit, credit: acc.credit + l.credit }),
+      { debit: 0, credit: 0 }
+    );
+  }, [inspectEntry]);
 
   return (
     <div className="space-y-6">
@@ -119,6 +217,94 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
         initialSortDir="desc"
         emptyMessage={`Sin movimientos en ${bookMeta.label} para el período seleccionado.`}
       />
+
+      {inspectEntry && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="diario-entry-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+        >
+          <div className="site-card w-full max-w-2xl overflow-hidden shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--line)] bg-[var(--table-head,#202633)] px-5 py-4">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
+                  Asiento #{inspectEntry.entryNumber} · Partida Doble
+                </p>
+                <h2 id="diario-entry-title" className="mt-0.5 text-base font-semibold text-[var(--text)]">
+                  {inspectEntry.description}
+                </h2>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  Fecha: {formatDateShort(inspectEntry.entryDate)}
+                  {inspectEntry.referenceId ? ` · Ref: ${inspectEntry.referenceId}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectEntry(null)}
+                aria-label="Cerrar detalle de asiento"
+                className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="site-table-wrap">
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--line)] bg-[var(--table-head,#202633)] text-xs font-medium text-[var(--muted)]">
+                      <th className="px-3.5 py-2 text-left">Cuenta</th>
+                      <th className="px-3.5 py-2 text-left">Detalle</th>
+                      <th className="px-3.5 py-2 text-right">Debe</th>
+                      <th className="px-3.5 py-2 text-right">Haber</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {inspectEntry.lines.map((line, i) => {
+                      const acc = accountById.get(line.accountId);
+                      return (
+                        <tr key={line.id ?? i} className="border-b border-[var(--line)] last:border-b-0">
+                          <td className="px-3.5 py-2 text-[var(--text)]">
+                            {acc ? `${acc.code} · ${acc.name}` : line.accountName || `Cuenta #${line.accountId}`}
+                          </td>
+                          <td className="px-3.5 py-2 text-xs text-[var(--muted)]">{line.memo || '—'}</td>
+                          <td className="px-3.5 py-2 text-right tabular-nums text-[var(--green)]">
+                            {line.debit ? formatArs(line.debit) : '—'}
+                          </td>
+                          <td className="px-3.5 py-2 text-right tabular-nums text-[var(--red)]">
+                            {line.credit ? formatArs(line.credit) : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="border-t border-[var(--line)] bg-[var(--table-head,#202633)] font-semibold">
+                      <td colSpan={2} className="px-3.5 py-2 text-xs uppercase text-[var(--muted)]">
+                        Totales equilibrados
+                      </td>
+                      <td className="px-3.5 py-2 text-right tabular-nums text-[var(--green)]">
+                        {formatArs(inspectTotals.debit)}
+                      </td>
+                      <td className="px-3.5 py-2 text-right tabular-nums text-[var(--red)]">
+                        {formatArs(inspectTotals.credit)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setInspectEntry(null)}
+                  className="rounded-lg border border-[var(--line)] bg-[var(--bg)] px-4 py-2 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

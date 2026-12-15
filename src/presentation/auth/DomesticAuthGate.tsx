@@ -1,6 +1,21 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { AlertCircle, ArrowRight, CalendarDays, Clipboard, Eye, EyeOff, Landmark, LockKeyhole, LogIn, Mail, RefreshCw, Wallet } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Landmark,
+  LockKeyhole,
+  LogIn,
+  Mail,
+  RefreshCw,
+  Wallet,
+} from 'lucide-react';
 import { supabase } from '../../infrastructure/supabaseClient';
 
 interface DomesticAccess {
@@ -14,9 +29,33 @@ type GateState =
   | { status: 'denied'; email: string }
   | { status: 'authorized'; email: string; personaPadreId: number };
 
+type AuthView = 'login' | 'recover' | 'reset';
+
 const DomesticAccessContext = createContext<DomesticAccess | null>(null);
 
-const loginInputClass = 'h-12 w-full rounded-xl border border-[#353a45] bg-[#191c22] pl-11 text-sm text-[#f3f4f7] shadow-none placeholder:text-[#6b7280] focus-visible:border-[#a2baff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a2baff]/20 disabled:opacity-60';
+const loginInputClass =
+  'h-12 w-full rounded-xl border border-[#353a45] bg-[#191c22] pl-11 text-sm text-[#f3f4f7] shadow-none placeholder:text-[#6b7280] focus-visible:border-[#a2baff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a2baff]/20 disabled:opacity-60';
+
+const readAuthError = (err: unknown): { code?: string | number; status?: number; message: string } => {
+  if (err instanceof Error) {
+    const details = err as Error & { code?: string | number; status?: number; error_description?: string };
+    return {
+      code: details.code,
+      status: details.status,
+      message: details.message || details.error_description || 'Error desconocido',
+    };
+  }
+  if (typeof err === 'object' && err !== null) {
+    const details = err as { code?: string | number; status?: number; message?: unknown; error_description?: unknown };
+    const msg = details.message || details.error_description;
+    return {
+      code: details.code,
+      status: details.status,
+      message: typeof msg === 'string' ? msg : String(err),
+    };
+  }
+  return { message: String(err) };
+};
 
 export const useDomesticAccess = (): DomesticAccess => {
   const access = useContext(DomesticAccessContext);
@@ -26,68 +65,41 @@ export const useDomesticAccess = (): DomesticAccess => {
 
 export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<GateState>({ status: 'checking' });
+  const [authView, setAuthView] = useState<AuthView>(() => {
+    const search = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    if (search.get('auth') === 'recovery' || hash.get('type') === 'recovery') {
+      return 'reset';
+    }
+    return 'login';
+  });
   const [submitting, setSubmitting] = useState(false);
-  const [sessionInput, setSessionInput] = useState('');
-  const [sessionLoading, setSessionLoading] = useState(false);
-  const [demoEmail, setDemoEmail] = useState('');
-  const [demoPassword, setDemoPassword] = useState('');
+
+  // Standard email/password login
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  // Password recovery
+  const [recoverEmail, setRecoverEmail] = useState('');
+  const [recoverSentEmail, setRecoverSentEmail] = useState('');
+  const [recoverError, setRecoverError] = useState('');
+  const [recoverLoading, setRecoverLoading] = useState(false);
+
+  // Password reset
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetSuccess, setResetSuccess] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
+
   const verificationSeqRef = useRef(0);
   const stateRef = useRef<GateState>(state);
   stateRef.current = state;
-
-  const handleApplySession = async (raw: string) => {
-    if (!raw.trim()) return;
-    setSessionLoading(true);
-    try {
-      let token = raw.trim();
-      let accessToken = '';
-      let refreshToken = '';
-
-      if (token.startsWith('{')) {
-        const parsed = JSON.parse(token);
-        accessToken = parsed.access_token || parsed.currentSession?.access_token || '';
-        refreshToken = parsed.refresh_token || parsed.currentSession?.refresh_token || '';
-      } else if (token.includes('access_token=')) {
-        const hash = token.includes('#') ? token.split('#')[1] : token;
-        const params = new URLSearchParams(hash);
-        accessToken = params.get('access_token') || '';
-        refreshToken = params.get('refresh_token') || '';
-      } else {
-        accessToken = token;
-      }
-
-      if (!accessToken) {
-        throw new Error('No se encontró un access_token válido.');
-      }
-
-      const { error } = await supabase.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken || accessToken,
-      });
-
-      if (error) throw error;
-      const { data: sessionData } = await supabase.auth.getSession();
-      await verifySession(sessionData.session);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Token inválido';
-      setState({ status: 'error', message: 'Error al vincular sesión: ' + message });
-    } finally {
-      setSessionLoading(false);
-    }
-  };
-
-  const handlePasteAndApply = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        setSessionInput(text);
-        await handleApplySession(text);
-      }
-    } catch {
-      setState({ status: 'error', message: 'Pegá manualmente el token en el recuadro inferior.' });
-    }
-  };
+  const authViewRef = useRef<AuthView>(authView);
+  authViewRef.current = authView;
 
   const withTimeout = <T,>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> =>
     new Promise<T>((resolve, reject) => {
@@ -106,13 +118,22 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
       );
     });
 
-  const cleanOAuthUrl = () => {
+  const cleanAuthUrl = () => {
     const url = new URL(window.location.href);
-    const hasAuthQuery = url.searchParams.has('code') || url.searchParams.has('error') || url.searchParams.has('error_description');
-    const hasAuthHash = url.hash.includes('access_token=') || url.hash.includes('error=');
+    const hasAuthQuery =
+      url.searchParams.has('code') ||
+      url.searchParams.has('auth') ||
+      url.searchParams.has('error') ||
+      url.searchParams.has('error_code') ||
+      url.searchParams.has('error_description');
+    const hasAuthHash =
+      url.hash.includes('access_token=') ||
+      url.hash.includes('error=') ||
+      url.hash.includes('type=recovery');
     if (!hasAuthQuery && !hasAuthHash) return;
     url.searchParams.delete('code');
     url.searchParams.delete('state');
+    url.searchParams.delete('auth');
     url.searchParams.delete('error');
     url.searchParams.delete('error_code');
     url.searchParams.delete('error_description');
@@ -122,6 +143,12 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const verifySession = useCallback(async (session: Session | null) => {
     const seq = ++verificationSeqRef.current;
+
+    if (authViewRef.current === 'reset') {
+      setSubmitting(false);
+      setState({ status: 'signed-out' });
+      return;
+    }
 
     if (!session) {
       setSubmitting(false);
@@ -165,7 +192,7 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
 
       setSubmitting(false);
       setState({ status: 'authorized', email: userData.user.email, personaPadreId });
-      cleanOAuthUrl();
+      cleanAuthUrl();
     } catch (err: unknown) {
       if (seq !== verificationSeqRef.current) return;
       setSubmitting(false);
@@ -199,20 +226,39 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const searchParams = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const errorCode = hashParams.get('error_code') || searchParams.get('error_code');
     const oauthError =
       searchParams.get('error_description') ||
       searchParams.get('error') ||
       hashParams.get('error_description') ||
       hashParams.get('error');
+    const isRecoveryUrl = searchParams.get('auth') === 'recovery' || hashParams.get('type') === 'recovery';
 
-    if (oauthError) {
-      cleanOAuthUrl();
+    if (errorCode === 'otp_expired') {
+      cleanAuthUrl();
+      setAuthView('recover');
+      setRecoverError('El enlace de recuperación expiró. Solicitá un nuevo enlace para crear otra contraseña.');
+      setState({ status: 'signed-out' });
+    } else if (oauthError) {
+      cleanAuthUrl();
       setSubmitting(false);
-      setState({ status: 'error', message: `Google OAuth: ${oauthError}` });
+      setState({ status: 'error', message: `Autenticación: ${oauthError}` });
+    }
+
+    if (isRecoveryUrl && !oauthError) {
+      setAuthView('reset');
+      setState({ status: 'signed-out' });
     }
 
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        verificationSeqRef.current += 1;
+        setAuthView('reset');
+        setResetError('');
+        setState({ status: 'signed-out' });
+        return;
+      }
       if (event === 'SIGNED_OUT') {
         verificationSeqRef.current += 1;
         setSubmitting(false);
@@ -220,13 +266,14 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
         return;
       }
       if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        if (authViewRef.current === 'reset') return;
         if (!oauthError || session) {
           void verifySession(session);
         }
       }
     });
 
-    if (!oauthError) {
+    if (!oauthError && !isRecoveryUrl) {
       void withTimeout(supabase.auth.getSession(), 12000, 'lectura inicial de sesión')
         .then(({ data: sessionData, error }) => {
           if (!active) return;
@@ -259,10 +306,11 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
       setState({ status: 'error', message: 'No pudimos cerrar la sesión. Intentá de nuevo.' });
       return;
     }
+    setAuthView('login');
     setState({ status: 'signed-out' });
   };
 
-  const signIn = async () => {
+  const signInWithGoogle = async () => {
     setSubmitting(true);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -276,27 +324,96 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const signInDemo = async (event: React.FormEvent<HTMLFormElement>) => {
+  const signInWithPassword = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting) return;
-    const email = demoEmail.trim().toLowerCase();
-    if (email !== 'admin.demo@agenor-domestic.com' && email !== 'admin.demo2@agenor-domestic.com') {
-      setDemoPassword('');
-      setState({ status: 'error', message: 'Usá una de las cuentas DEMO habilitadas de Domestic.' });
-      return;
-    }
+    const email = emailInput.trim().toLowerCase();
+    if (!email || !passwordInput) return;
     setSubmitting(true);
     try {
       const { error } = await supabase.auth.signInWithPassword({
         email,
-        password: demoPassword,
+        password: passwordInput,
       });
       if (error) throw error;
-    } catch {
-      setState({ status: 'error', message: 'No pudimos iniciar sesión en DEMO. Revisá el correo y la contraseña.' });
+    } catch (err: unknown) {
+      const { message } = readAuthError(err);
+      const lower = message.toLowerCase();
+      setState({
+        status: 'error',
+        message:
+          lower.includes('invalid login credentials') || lower.includes('invalid_credentials')
+            ? 'Correo o contraseña incorrectos. Verificá tus datos o recuperá tu contraseña.'
+            : 'No pudimos iniciar sesión. Revisá tu correo y contraseña.',
+      });
     } finally {
-      setDemoPassword('');
+      setPasswordInput('');
       setSubmitting(false);
+    }
+  };
+
+  const handleRecoverPassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const normalizedEmail = recoverEmail.trim().toLowerCase();
+    if (!normalizedEmail || recoverLoading) return;
+    setRecoverError('');
+    setRecoverSentEmail('');
+    setRecoverLoading(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: `${window.location.origin}/?auth=recovery`,
+      });
+      if (error) throw error;
+      setRecoverSentEmail(normalizedEmail);
+    } catch (err: unknown) {
+      const { code, status, message } = readAuthError(err);
+      const lower = message.toLowerCase();
+      const isRateLimit = code === 'over_email_send_rate_limit' || (status === 429 && lower.includes('rate limit'));
+      if (isRateLimit) {
+        setRecoverError('El sistema está procesando muchas solicitudes en este momento. Intentá nuevamente en unos minutos.');
+      } else if (lower.includes('user not found') || lower.includes('no user found')) {
+        setRecoverError('No se encontró un usuario con ese correo electrónico.');
+      } else if (lower.includes('invalid email')) {
+        setRecoverError('El correo electrónico ingresado no es válido.');
+      } else {
+        setRecoverError(message || 'No pudimos enviar el correo de recuperación. Intentá nuevamente.');
+      }
+    } finally {
+      setRecoverLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setResetError('');
+    setResetSuccess(false);
+
+    if (newPassword !== confirmNewPassword) {
+      setResetError('Las contraseñas no coinciden.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setResetError('La contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+
+    setResetLoading(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData.session) {
+        throw new Error('El enlace no tiene una sesión válida o ya venció. Solicitá uno nuevo.');
+      }
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setResetSuccess(true);
+      cleanAuthUrl();
+    } catch (err: unknown) {
+      const { message } = readAuthError(err);
+      setResetError(message || 'No pudimos actualizar la contraseña. Intentá de nuevo.');
+    } finally {
+      setResetLoading(false);
     }
   };
 
@@ -321,18 +438,19 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
         <div
           aria-hidden="true"
           className="absolute inset-0"
-          style={{ background: 'linear-gradient(155deg, rgba(16,18,22,.58) 0%, rgba(16,18,22,.36) 45%, rgba(16,18,22,.92) 100%)' }}
+          style={{
+            background:
+              'linear-gradient(155deg, rgba(16,18,22,.58) 0%, rgba(16,18,22,.36) 45%, rgba(16,18,22,.92) 100%)',
+          }}
         />
         <div className="relative flex w-full flex-col justify-between gap-12 p-[clamp(48px,5vw,88px)]">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#3b507a] bg-[#1b2437] text-[#a2baff] shadow-lg">
-                <Wallet className="h-6 w-6" aria-hidden="true" />
-              </span>
-              <div>
-                <span className="block text-xl font-semibold tracking-tight text-[#f3f4f7]">Agenor Domestic</span>
-                <span className="block text-xs font-medium text-[#8fcab2]">Finanzas personales y del hogar</span>
-              </div>
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#3b507a] bg-[#1b2437] text-[#a2baff] shadow-lg">
+              <Wallet className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <div>
+              <span className="block text-xl font-semibold tracking-tight text-[#f3f4f7]">Agenor Domestic</span>
+              <span className="block text-xs font-medium text-[#8fcab2]">Finanzas personales y del hogar</span>
             </div>
           </div>
 
@@ -380,108 +498,348 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
 
           <main className="flex flex-1 items-center justify-center py-8">
             <div className="w-full max-w-[460px] rounded-2xl border border-[#353a45] bg-[#14171c]/90 p-6 shadow-2xl sm:p-8">
-              <header className="mb-6">
-                <h1 className="text-2xl font-semibold tracking-tight text-[#f3f4f7] sm:text-3xl">
-                  {state.status === 'denied' ? 'Cuenta no autorizada' : 'Bienvenido'}
-                </h1>
-                <p className="mt-2 text-sm leading-5 text-[#adb4c4]">
-                  {state.status === 'denied'
-                    ? `La sesión de ${state.email} no tiene acceso. Usá una cuenta habilitada de Domestic.`
-                    : 'Ingresá con tu cuenta personal o explorá el entorno DEMO.'}
-                </p>
-              </header>
+              {authView === 'recover' ? (
+                <div className="space-y-5">
+                  <header>
+                    <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#3b507a] bg-[#1b2437] text-[#a2baff]">
+                      <KeyRound className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <h1 className="text-2xl font-semibold tracking-tight text-[#f3f4f7]">Recuperar contraseña</h1>
+                    <p className="mt-1.5 text-sm text-[#adb4c4]">
+                      Ingresá tu correo y te enviaremos un enlace para restablecer tu clave.
+                    </p>
+                  </header>
 
-              {state.status === 'checking' ? (
-                <p role="status" className="flex items-center gap-2 text-sm text-[#adb4c4]">
-                  <RefreshCw className="h-4 w-4 animate-spin text-[#a2baff]" aria-hidden="true" />
-                  Verificando acceso...
-                </p>
-              ) : (
-                <>
-                  {state.status === 'error' && (
-                    <div role="alert" className="mb-5 flex items-start gap-3 rounded-xl border border-[#dcabaa]/40 bg-[#351d20] p-3.5 text-sm text-[#dcabaa]">
+                  {recoverError && (
+                    <div role="alert" className="flex items-start gap-3 rounded-xl border border-[#dcabaa]/40 bg-[#351d20] p-3.5 text-sm text-[#dcabaa]">
                       <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                      <p>{state.message}</p>
+                      <p>{recoverError}</p>
                     </div>
                   )}
 
-                  {state.status !== 'denied' && (
-                    <div className="mb-5">
-                      <button type="button" onClick={() => void signIn()} disabled={submitting}
-                        className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-[#3b507a] bg-[#1b2437] px-4 text-sm font-semibold text-[#f3f4f7] shadow-lg shadow-black/25 hover:bg-[#26334e] disabled:opacity-60 transition-colors">
-                        <LogIn className="h-5 w-5 text-[#a2baff]" aria-hidden="true" /> Continuar con Google
+                  {recoverSentEmail ? (
+                    <div className="space-y-4 rounded-xl border border-[#8fcab2]/40 bg-[#173028] p-4 text-sm text-[#8fcab2]">
+                      <div className="flex items-start gap-2.5">
+                        <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                        <p>
+                          Enviamos un enlace de recuperación a <strong className="text-white">{recoverSentEmail}</strong>. Revisá tu bandeja de entrada o spam.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecoverSentEmail('');
+                          setRecoverError('');
+                        }}
+                        className="text-xs font-medium text-[#a2baff] hover:underline"
+                      >
+                        Enviar a otro correo
                       </button>
                     </div>
-                  )}
-
-                  {state.status !== 'denied' && (
-                    <form className="space-y-4 border-t border-[#353a45] pt-5" onSubmit={event => void signInDemo(event)} aria-labelledby="dom-demo-login">
-                      <p id="dom-demo-login" className="text-xs font-semibold uppercase tracking-wider text-[#adb4c4]">Ingresar a DEMO con contraseña</p>
+                  ) : (
+                    <form onSubmit={(e) => void handleRecoverPassword(e)} className="space-y-4">
                       <div className="space-y-1.5">
-                        <label htmlFor="dom-demo-email" className="block text-[11px] font-medium uppercase tracking-wider text-[#adb4c4]">Correo DEMO</label>
+                        <label htmlFor="dom-recover-email" className="block text-[11px] font-medium uppercase tracking-wider text-[#adb4c4]">
+                          Correo electrónico
+                        </label>
                         <div className="relative">
                           <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#adb4c4]" aria-hidden="true" />
-                          <input id="dom-demo-email" type="email" autoComplete="username" value={demoEmail} required disabled={submitting}
-                            onChange={event => setDemoEmail(event.target.value)} className={`${loginInputClass} pr-4`} />
+                          <input
+                            id="dom-recover-email"
+                            type="email"
+                            required
+                            autoComplete="email"
+                            placeholder="tu-correo@ejemplo.com"
+                            value={recoverEmail}
+                            disabled={recoverLoading}
+                            onChange={(e) => setRecoverEmail(e.target.value)}
+                            className={`${loginInputClass} pr-4`}
+                          />
                         </div>
                       </div>
-
-                      <div className="space-y-1.5">
-                        <label htmlFor="dom-demo-password" className="block text-[11px] font-medium uppercase tracking-wider text-[#adb4c4]">Contraseña DEMO</label>
-                        <div className="relative">
-                          <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#adb4c4]" aria-hidden="true" />
-                          <input id="dom-demo-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={demoPassword}
-                            required disabled={submitting} onChange={event => setDemoPassword(event.target.value)} className={`${loginInputClass} pr-11`} />
-                          <button type="button" onClick={() => setShowPassword(visible => !visible)}
-                            aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                            className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#adb4c4] hover:text-white focus-visible:ring-2 focus-visible:ring-[#a2baff]">
-                            {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
-                          </button>
-                        </div>
-                      </div>
-
-                      <button type="submit" disabled={submitting}
-                        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#353a45] bg-[#191c22] px-4 text-sm font-semibold text-[#f3f4f7] hover:bg-[#20252f] disabled:opacity-50 transition-colors">
-                        Entrar a DEMO <ArrowRight className="h-4 w-4 text-[#8fcab2]" aria-hidden="true" />
+                      <button
+                        type="submit"
+                        disabled={recoverLoading || !recoverEmail.trim()}
+                        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#3b507a] bg-[#1b2437] px-4 text-sm font-semibold text-[#f3f4f7] hover:bg-[#26334e] disabled:opacity-50"
+                      >
+                        {recoverLoading ? 'Enviando...' : 'Enviar enlace de recuperación'}
+                        <ArrowRight className="h-4 w-4 text-[#a2baff]" aria-hidden="true" />
                       </button>
                     </form>
                   )}
 
-                  <div className="mt-4 space-y-3">
-                    {state.status === 'denied' && (
-                      <button type="button" onClick={() => void signIn()} disabled={submitting}
-                        className="flex min-h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#3b507a] bg-[#1b2437] px-4 text-sm font-semibold hover:bg-[#26334e] disabled:opacity-60">
-                        <LogIn className="h-4 w-4 text-[#a2baff]" aria-hidden="true" /> Continuar con Google
-                      </button>
-                    )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthView('login');
+                      setRecoverError('');
+                      setRecoverSentEmail('');
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#adb4c4] hover:text-white"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    Volver a iniciar sesión
+                  </button>
+                </div>
+              ) : authView === 'reset' ? (
+                <div className="space-y-5">
+                  <header>
+                    <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#3b507a] bg-[#1b2437] text-[#8fcab2]">
+                      <LockKeyhole className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <h1 className="text-2xl font-semibold tracking-tight text-[#f3f4f7]">Nueva contraseña</h1>
+                    <p className="mt-1.5 text-sm text-[#adb4c4]">
+                      Definí una nueva contraseña para tu cuenta de Agenor Domestic.
+                    </p>
+                  </header>
 
-                    <details className="rounded-xl border border-[#353a45] bg-[#191c22]/60 px-3 py-2">
-                      <summary className="cursor-pointer py-1 text-xs font-medium text-[#adb4c4] hover:text-[#f3f4f7]">Vincular sesión existente</summary>
-                      <div className="mt-2 space-y-2">
-                        <button type="button" onClick={() => void handlePasteAndApply()} disabled={sessionLoading}
-                          className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#353a45] bg-[#191c22] px-3 text-xs font-semibold hover:bg-[#20252f] disabled:opacity-60">
-                          <Clipboard className="h-4 w-4 text-[#a2baff]" aria-hidden="true" />
-                          {sessionLoading ? 'Vinculando...' : 'Pegar sesión del portapapeles'}
-                        </button>
-                        <form onSubmit={event => { event.preventDefault(); void handleApplySession(sessionInput); }} className="flex gap-2">
-                          <input type="text" aria-label="Token o URL de sesión" placeholder="O pegar token / URL aquí..." value={sessionInput}
-                            onChange={event => setSessionInput(event.target.value)}
-                            className="min-w-0 flex-1 rounded-lg border border-[#353a45] bg-[#101216] px-3 py-2 text-xs placeholder:text-[#6b7280] focus-visible:border-[#a2baff] focus-visible:outline-none" />
-                          <button type="submit" disabled={sessionLoading || !sessionInput.trim()}
-                            className="min-h-10 rounded-lg border border-[#3b507a] bg-[#1b2437] px-4 text-xs font-semibold text-[#f3f4f7] hover:bg-[#26334e] disabled:opacity-50">
-                            Usar
-                          </button>
-                        </form>
+                  {resetError && (
+                    <div role="alert" className="flex items-start gap-3 rounded-xl border border-[#dcabaa]/40 bg-[#351d20] p-3.5 text-sm text-[#dcabaa]">
+                      <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                      <p>{resetError}</p>
+                    </div>
+                  )}
+
+                  {resetSuccess ? (
+                    <div className="space-y-4 rounded-xl border border-[#8fcab2]/40 bg-[#173028] p-4 text-sm text-[#8fcab2]">
+                      <div className="flex items-start gap-2.5">
+                        <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                        <p>Contraseña actualizada correctamente. Ya podés ingresar a la aplicación.</p>
                       </div>
-                    </details>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthView('login');
+                          setResetSuccess(false);
+                          void retryVerification();
+                        }}
+                        className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#3b507a] bg-[#1b2437] text-xs font-semibold text-white hover:bg-[#26334e]"
+                      >
+                        Continuar a Agenor Domestic <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : (
+                    <form onSubmit={(e) => void handleResetPassword(e)} className="space-y-4">
+                      <div className="space-y-1.5">
+                        <label htmlFor="dom-reset-password" className="block text-[11px] font-medium uppercase tracking-wider text-[#adb4c4]">
+                          Nueva contraseña
+                        </label>
+                        <div className="relative">
+                          <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#adb4c4]" aria-hidden="true" />
+                          <input
+                            id="dom-reset-password"
+                            type={showNewPassword ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            autoComplete="new-password"
+                            value={newPassword}
+                            disabled={resetLoading}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            className={`${loginInputClass} pr-11`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowNewPassword((v) => !v)}
+                            aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                            className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#adb4c4] hover:text-white"
+                          >
+                            {showNewPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                          </button>
+                        </div>
+                      </div>
 
-                  {(state.status === 'error' || state.status === 'denied') && (
-                    <button type="button"
-                      onClick={() => state.status === 'denied' ? void signOut() : void retryVerification()}
-                      className="mt-3 min-h-10 w-full rounded-lg text-xs font-medium text-[#adb4c4] hover:text-white">
-                      {state.status === 'denied' ? 'Usar otra cuenta' : 'Reintentar'}
-                    </button>
+                      <div className="space-y-1.5">
+                        <label htmlFor="dom-reset-confirm" className="block text-[11px] font-medium uppercase tracking-wider text-[#adb4c4]">
+                          Confirmar contraseña
+                        </label>
+                        <div className="relative">
+                          <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#adb4c4]" aria-hidden="true" />
+                          <input
+                            id="dom-reset-confirm"
+                            type={showConfirmNewPassword ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            autoComplete="new-password"
+                            value={confirmNewPassword}
+                            disabled={resetLoading}
+                            onChange={(e) => setConfirmNewPassword(e.target.value)}
+                            className={`${loginInputClass} pr-11`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowConfirmNewPassword((v) => !v)}
+                            aria-label={showConfirmNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                            className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#adb4c4] hover:text-white"
+                          >
+                            {showConfirmNewPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={resetLoading}
+                        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#3b507a] bg-[#1b2437] px-4 text-sm font-semibold text-[#f3f4f7] hover:bg-[#26334e] disabled:opacity-50"
+                      >
+                        {resetLoading ? 'Guardando...' : 'Guardar nueva contraseña'}
+                        <ArrowRight className="h-4 w-4 text-[#8fcab2]" aria-hidden="true" />
+                      </button>
+                    </form>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cleanAuthUrl();
+                      setAuthView('login');
+                      setResetError('');
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#adb4c4] hover:text-white"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    Volver a iniciar sesión
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <header className="mb-6">
+                    <h1 className="text-2xl font-semibold tracking-tight text-[#f3f4f7] sm:text-3xl">
+                      {state.status === 'denied' ? 'Cuenta no autorizada' : 'Bienvenido'}
+                    </h1>
+                    <p className="mt-2 text-sm leading-5 text-[#adb4c4]">
+                      {state.status === 'denied'
+                        ? `La sesión de ${state.email} no tiene acceso a este hogar. Usá una cuenta autorizada.`
+                        : 'Ingresá a tu tablero financiero personal.'}
+                    </p>
+                  </header>
+
+                  {state.status === 'checking' ? (
+                    <p role="status" className="flex items-center gap-2 text-sm text-[#adb4c4]">
+                      <RefreshCw className="h-4 w-4 animate-spin text-[#a2baff]" aria-hidden="true" />
+                      Verificando acceso...
+                    </p>
+                  ) : (
+                    <>
+                      {state.status === 'error' && (
+                        <div role="alert" className="mb-5 flex items-start gap-3 rounded-xl border border-[#dcabaa]/40 bg-[#351d20] p-3.5 text-sm text-[#dcabaa]">
+                          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                          <p>{state.message}</p>
+                        </div>
+                      )}
+
+                      {state.status !== 'denied' && (
+                        <>
+                          <form className="space-y-4" onSubmit={(event) => void signInWithPassword(event)} aria-labelledby="dom-login-title">
+                            <span id="dom-login-title" className="sr-only">Iniciar sesión con correo y contraseña</span>
+                            <div className="space-y-1.5">
+                              <label htmlFor="dom-login-email" className="block text-[11px] font-medium uppercase tracking-wider text-[#adb4c4]">
+                                Correo electrónico
+                              </label>
+                              <div className="relative">
+                                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#adb4c4]" aria-hidden="true" />
+                                <input
+                                  id="dom-login-email"
+                                  type="email"
+                                  autoComplete="username"
+                                  placeholder="tu-correo@ejemplo.com"
+                                  value={emailInput}
+                                  required
+                                  disabled={submitting}
+                                  onChange={(event) => setEmailInput(event.target.value)}
+                                  className={`${loginInputClass} pr-4`}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <label htmlFor="dom-login-password" className="block text-[11px] font-medium uppercase tracking-wider text-[#adb4c4]">
+                                  Contraseña
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRecoverEmail(emailInput);
+                                    setRecoverError('');
+                                    setRecoverSentEmail('');
+                                    setAuthView('recover');
+                                  }}
+                                  className="text-xs font-medium text-[#a2baff] hover:underline"
+                                >
+                                  ¿Olvidaste tu contraseña?
+                                </button>
+                              </div>
+                              <div className="relative">
+                                <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#adb4c4]" aria-hidden="true" />
+                                <input
+                                  id="dom-login-password"
+                                  type={showPassword ? 'text' : 'password'}
+                                  autoComplete="current-password"
+                                  placeholder="••••••••"
+                                  value={passwordInput}
+                                  required
+                                  disabled={submitting}
+                                  onChange={(event) => setPasswordInput(event.target.value)}
+                                  className={`${loginInputClass} pr-11`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowPassword((visible) => !visible)}
+                                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                                  className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#adb4c4] hover:text-white focus-visible:ring-2 focus-visible:ring-[#a2baff]"
+                                >
+                                  {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                                </button>
+                              </div>
+                            </div>
+
+                            <button
+                              type="submit"
+                              disabled={submitting}
+                              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#3b507a] bg-[#1b2437] px-4 text-sm font-semibold text-[#f3f4f7] shadow-lg shadow-black/25 hover:bg-[#26334e] disabled:opacity-50 transition-colors"
+                            >
+                              Iniciar sesión <ArrowRight className="h-4 w-4 text-[#8fcab2]" aria-hidden="true" />
+                            </button>
+                          </form>
+
+                          <div className="my-5 flex items-center gap-3">
+                            <span className="h-px flex-1 bg-[#353a45]" />
+                            <span className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">o continuá con</span>
+                            <span className="h-px flex-1 bg-[#353a45]" />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => void signInWithGoogle()}
+                            disabled={submitting}
+                            className="flex min-h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#353a45] bg-[#191c22] px-4 text-sm font-semibold text-[#f3f4f7] hover:bg-[#20252f] disabled:opacity-60 transition-colors"
+                          >
+                            <LogIn className="h-4 w-4 text-[#a2baff]" aria-hidden="true" /> Continuar con Google
+                          </button>
+                        </>
+                      )}
+
+                      {state.status === 'denied' && (
+                        <button
+                          type="button"
+                          onClick={() => void signInWithGoogle()}
+                          disabled={submitting}
+                          className="flex min-h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#3b507a] bg-[#1b2437] px-4 text-sm font-semibold hover:bg-[#26334e] disabled:opacity-60"
+                        >
+                          <LogIn className="h-4 w-4 text-[#a2baff]" aria-hidden="true" /> Continuar con Google
+                        </button>
+                      )}
+
+                      {(state.status === 'error' || state.status === 'denied') && (
+                        <button
+                          type="button"
+                          onClick={() => (state.status === 'denied' ? void signOut() : void retryVerification())}
+                          className="mt-3 min-h-10 w-full rounded-lg text-xs font-medium text-[#adb4c4] hover:text-white"
+                        >
+                          {state.status === 'denied' ? 'Usar otra cuenta' : 'Reintentar'}
+                        </button>
+                      )}
+                    </>
                   )}
                 </>
               )}

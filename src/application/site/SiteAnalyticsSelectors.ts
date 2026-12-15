@@ -61,6 +61,9 @@ export interface LedgerRow {
   credit: number;
   balance: number;
   transactionId?: string;
+  journalEntryId?: number;
+  entryNumber?: number;
+  canMutate?: boolean;
 }
 
 export interface ProviderSummaryRow {
@@ -533,9 +536,17 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
   };
 
   if (data.journalEntries.length > 0) {
+    const txByJournalId = new Map<number, TransactionItem>();
+    for (const tx of data.transactions) {
+      if (tx.journalEntryId != null) {
+        txByJournalId.set(tx.journalEntryId, tx);
+      }
+    }
+
     const rawRows: Omit<LedgerRow, 'balance'>[] = [];
     for (const entry of data.journalEntries) {
       if (!isDateInPeriod(entry.entryDate, data.periodFilter)) continue;
+      const linkedTx = entry.id != null ? txByJournalId.get(entry.id) : undefined;
       for (const line of entry.lines) {
         const acc = accountById.get(line.accountId);
         if (!matchesBook(acc)) continue;
@@ -546,6 +557,10 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
           account: acc ? `${acc.code} · ${acc.name}` : `Cuenta #${line.accountId}`,
           debit: line.debit,
           credit: line.credit,
+          transactionId: linkedTx?.id,
+          journalEntryId: entry.id,
+          entryNumber: entry.entryNumber,
+          canMutate: Boolean(linkedTx),
         });
       }
     }
@@ -588,6 +603,8 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
       credit,
       balance: running,
       transactionId: tx.id,
+      journalEntryId: tx.journalEntryId ?? undefined,
+      canMutate: true,
     };
   });
 }
