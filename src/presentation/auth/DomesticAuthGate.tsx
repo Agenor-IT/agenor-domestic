@@ -16,7 +16,7 @@ type GateState =
 
 const DomesticAccessContext = createContext<DomesticAccess | null>(null);
 
-const loginInputClass = 'h-14 w-full rounded-md border border-[#334155] bg-[#1E293B] pl-12 text-base text-white shadow-none placeholder:text-[#94A3B8] focus-visible:border-[#0088FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0088FF]/20 disabled:opacity-60';
+const loginInputClass = 'h-12 w-full rounded-xl border border-[#353a45] bg-[#191c22] pl-11 text-sm text-[#f3f4f7] shadow-none placeholder:text-[#6b7280] focus-visible:border-[#a2baff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a2baff]/20 disabled:opacity-60';
 
 export const useDomesticAccess = (): DomesticAccess => {
   const access = useContext(DomesticAccessContext);
@@ -311,128 +311,164 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
   }
 
   return (
-    <div className="flex min-h-dvh bg-[#070D1B] text-white">
-      <aside className="relative hidden min-h-dvh w-[58%] shrink-0 overflow-hidden lg:flex">
+    <div className="flex min-h-dvh bg-[#101216] text-[#f3f4f7]">
+      <aside className="relative hidden min-h-dvh w-[58%] shrink-0 overflow-hidden border-r border-[#353a45] lg:flex">
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: "url('/login/domestic-workspace.webp')" }}
+          className="absolute inset-0 bg-cover bg-center scale-[1.02]"
+          style={{ backgroundImage: "url('/login/domestic-hero.jpg')" }}
         />
         <div
           aria-hidden="true"
           className="absolute inset-0"
-          style={{ background: 'linear-gradient(180deg, rgba(7,13,27,.28), rgba(7,13,27,.50) 50%, rgba(7,13,27,.85))' }}
+          style={{ background: 'linear-gradient(155deg, rgba(16,18,22,.58) 0%, rgba(16,18,22,.36) 45%, rgba(16,18,22,.92) 100%)' }}
         />
-        <div className="relative flex w-full flex-col justify-between gap-14 p-[clamp(48px,5vw,96px)]">
-          <div className="flex items-center gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-[#0088FF] shadow-lg">
-              <Wallet className="h-7 w-7" aria-hidden="true" />
-            </span>
-            <span className="text-2xl font-semibold tracking-tight">Agenor Domestic</span>
+        <div className="relative flex w-full flex-col justify-between gap-12 p-[clamp(48px,5vw,88px)]">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#3b507a] bg-[#1b2437] text-[#a2baff] shadow-lg">
+                <Wallet className="h-6 w-6" aria-hidden="true" />
+              </span>
+              <div>
+                <span className="block text-xl font-semibold tracking-tight text-[#f3f4f7]">Agenor Domestic</span>
+                <span className="block text-xs font-medium text-[#8fcab2]">Finanzas personales y del hogar</span>
+              </div>
+            </div>
           </div>
 
-          <p className="max-w-xl text-5xl font-semibold leading-none tracking-tight xl:text-6xl">
-            Tus finanzas personales
-          </p>
+          <div className="max-w-xl space-y-4">
+            <p className="inline-flex items-center gap-2 rounded-full border border-[#353a45] bg-[#14171c]/85 px-3 py-1 text-xs font-medium text-[#f1c27b] backdrop-blur-sm">
+              Bimoneda ARS / USD · Flujo y Patrimonio
+            </p>
+            <h2 className="text-4xl font-semibold leading-[1.08] tracking-tight text-[#f3f4f7] xl:text-5xl">
+              Tu economía personal, clara en un solo lugar.
+            </h2>
+            <p className="max-w-lg text-sm leading-relaxed text-[#adb4c4] xl:text-base">
+              Seguí liquidez real, presupuesto mensual, tarjetas, deudas y libros diarios sin planillas dispersas.
+            </p>
+          </div>
 
-          <ul className="grid w-full max-w-2xl grid-cols-3 gap-5 border-t border-white/20 pt-7 text-xs font-semibold uppercase text-[#CBD5E1]">
-            <li><Wallet className="mb-3 h-9 w-9 text-white" aria-hidden="true" />Billetera</li>
-            <li><CalendarDays className="mb-3 h-9 w-9 text-white" aria-hidden="true" />Presupuesto</li>
-            <li><Landmark className="mb-3 h-9 w-9 text-white" aria-hidden="true" />Patrimonio</li>
+          <ul className="grid w-full max-w-2xl grid-cols-3 gap-5 border-t border-white/15 pt-6 text-xs font-medium uppercase tracking-wider text-[#adb4c4]">
+            <li className="flex flex-col gap-2">
+              <Wallet className="h-6 w-6 text-[#8fcab2]" aria-hidden="true" />
+              <span>Billetera & Diarios</span>
+            </li>
+            <li className="flex flex-col gap-2">
+              <CalendarDays className="h-6 w-6 text-[#a2baff]" aria-hidden="true" />
+              <span>Flujo & Presupuesto</span>
+            </li>
+            <li className="flex flex-col gap-2">
+              <Landmark className="h-6 w-6 text-[#f1c27b]" aria-hidden="true" />
+              <span>Patrimonio & Deudas</span>
+            </li>
           </ul>
         </div>
       </aside>
 
-      <section className="relative flex min-h-dvh min-w-0 flex-1 flex-col bg-[#070D1B]">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#1E293B]/60 via-[#0B1329]/20 to-transparent" />
-        <div className="relative flex min-h-dvh flex-1 flex-col px-[clamp(24px,4.2vw,80px)] py-[clamp(28px,4.2vw,80px)]">
+      <section className="relative flex min-h-dvh min-w-0 flex-1 flex-col bg-[#101216]">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#1b2437]/25 via-transparent to-transparent" />
+        <div className="relative flex min-h-dvh flex-1 flex-col px-[clamp(24px,4.2vw,72px)] py-[clamp(28px,4vw,64px)]">
           <div className="flex items-center gap-3 lg:hidden">
-            <span className="flex h-11 w-11 items-center justify-center rounded-md bg-[#0088FF]">
-              <Wallet className="h-6 w-6" aria-hidden="true" />
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#3b507a] bg-[#1b2437] text-[#a2baff]">
+              <Wallet className="h-5 w-5" aria-hidden="true" />
             </span>
-            <span className="text-xl font-semibold">Agenor Domestic</span>
+            <div>
+              <span className="block text-lg font-semibold leading-tight">Agenor Domestic</span>
+              <span className="block text-[11px] text-[#8fcab2]">Finanzas del hogar</span>
+            </div>
           </div>
 
-          <main className="flex flex-1 items-center justify-center py-10">
-            <div className="w-full max-w-[560px]">
-              <header className="mb-8 lg:mb-10">
-                <h1 className="text-3xl font-semibold tracking-tight lg:text-4xl">
+          <main className="flex flex-1 items-center justify-center py-8">
+            <div className="w-full max-w-[460px] rounded-2xl border border-[#353a45] bg-[#14171c]/90 p-6 shadow-2xl sm:p-8">
+              <header className="mb-6">
+                <h1 className="text-2xl font-semibold tracking-tight text-[#f3f4f7] sm:text-3xl">
                   {state.status === 'denied' ? 'Cuenta no autorizada' : 'Bienvenido'}
                 </h1>
-                <p className="mt-3 text-base leading-6 text-[#CBD5E1]">
+                <p className="mt-2 text-sm leading-5 text-[#adb4c4]">
                   {state.status === 'denied'
                     ? `La sesión de ${state.email} no tiene acceso. Usá una cuenta habilitada de Domestic.`
-                    : 'Ingresá a Agenor Domestic.'}
+                    : 'Ingresá con tu cuenta personal o explorá el entorno DEMO.'}
                 </p>
               </header>
 
               {state.status === 'checking' ? (
-                <p role="status" className="flex items-center gap-2 text-sm text-[#CBD5E1]">
-                  <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <p role="status" className="flex items-center gap-2 text-sm text-[#adb4c4]">
+                  <RefreshCw className="h-4 w-4 animate-spin text-[#a2baff]" aria-hidden="true" />
                   Verificando acceso...
                 </p>
               ) : (
                 <>
                   {state.status === 'error' && (
-                    <div role="alert" className="mb-6 flex items-start gap-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+                    <div role="alert" className="mb-5 flex items-start gap-3 rounded-xl border border-[#dcabaa]/40 bg-[#351d20] p-3.5 text-sm text-[#dcabaa]">
                       <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                       <p>{state.message}</p>
                     </div>
                   )}
 
                   {state.status !== 'denied' && (
-                    <form className="space-y-5" onSubmit={event => void signInDemo(event)} aria-labelledby="dom-demo-login">
-                      <p id="dom-demo-login" className="text-sm font-semibold text-[#CBD5E1]">Ingresar a DEMO con contraseña</p>
-                      <div className="space-y-2">
-                        <label htmlFor="dom-demo-email" className="block text-xs font-semibold uppercase text-[#94A3B8]">Correo DEMO</label>
+                    <div className="mb-5">
+                      <button type="button" onClick={() => void signIn()} disabled={submitting}
+                        className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-[#3b507a] bg-[#1b2437] px-4 text-sm font-semibold text-[#f3f4f7] shadow-lg shadow-black/25 hover:bg-[#26334e] disabled:opacity-60 transition-colors">
+                        <LogIn className="h-5 w-5 text-[#a2baff]" aria-hidden="true" /> Continuar con Google
+                      </button>
+                    </div>
+                  )}
+
+                  {state.status !== 'denied' && (
+                    <form className="space-y-4 border-t border-[#353a45] pt-5" onSubmit={event => void signInDemo(event)} aria-labelledby="dom-demo-login">
+                      <p id="dom-demo-login" className="text-xs font-semibold uppercase tracking-wider text-[#adb4c4]">Ingresar a DEMO con contraseña</p>
+                      <div className="space-y-1.5">
+                        <label htmlFor="dom-demo-email" className="block text-[11px] font-medium uppercase tracking-wider text-[#adb4c4]">Correo DEMO</label>
                         <div className="relative">
-                          <Mail className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
+                          <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#adb4c4]" aria-hidden="true" />
                           <input id="dom-demo-email" type="email" autoComplete="username" value={demoEmail} required disabled={submitting}
                             onChange={event => setDemoEmail(event.target.value)} className={`${loginInputClass} pr-4`} />
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <label htmlFor="dom-demo-password" className="block text-xs font-semibold uppercase text-[#94A3B8]">Contraseña DEMO</label>
+                      <div className="space-y-1.5">
+                        <label htmlFor="dom-demo-password" className="block text-[11px] font-medium uppercase tracking-wider text-[#adb4c4]">Contraseña DEMO</label>
                         <div className="relative">
-                          <LockKeyhole className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
+                          <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#adb4c4]" aria-hidden="true" />
                           <input id="dom-demo-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={demoPassword}
-                            required disabled={submitting} onChange={event => setDemoPassword(event.target.value)} className={`${loginInputClass} pr-12`} />
+                            required disabled={submitting} onChange={event => setDemoPassword(event.target.value)} className={`${loginInputClass} pr-11`} />
                           <button type="button" onClick={() => setShowPassword(visible => !visible)}
                             aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                            className="absolute right-1.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-[#94A3B8] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0088FF]">
-                            {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
+                            className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#adb4c4] hover:text-white focus-visible:ring-2 focus-visible:ring-[#a2baff]">
+                            {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                           </button>
                         </div>
                       </div>
 
                       <button type="submit" disabled={submitting}
-                        className="flex h-14 w-full items-center justify-center gap-3 rounded-md bg-blue-600 px-4 text-base font-semibold text-white shadow-lg shadow-black/30 hover:bg-blue-700 disabled:opacity-50">
-                        Entrar a DEMO <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                        className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#353a45] bg-[#191c22] px-4 text-sm font-semibold text-[#f3f4f7] hover:bg-[#20252f] disabled:opacity-50 transition-colors">
+                        Entrar a DEMO <ArrowRight className="h-4 w-4 text-[#8fcab2]" aria-hidden="true" />
                       </button>
                     </form>
                   )}
 
-                  <div className="mt-6 space-y-3 border-t border-[#334155] pt-6">
-                    <button type="button" onClick={() => void signIn()} disabled={submitting}
-                      className="flex min-h-12 w-full items-center justify-center gap-3 rounded-md border border-[#334155] bg-[#1E293B] px-4 text-sm font-semibold hover:bg-[#334155] disabled:opacity-60">
-                      <LogIn className="h-5 w-5 text-[#38BDF8]" aria-hidden="true" /> Continuar con Google
-                    </button>
+                  <div className="mt-4 space-y-3">
+                    {state.status === 'denied' && (
+                      <button type="button" onClick={() => void signIn()} disabled={submitting}
+                        className="flex min-h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#3b507a] bg-[#1b2437] px-4 text-sm font-semibold hover:bg-[#26334e] disabled:opacity-60">
+                        <LogIn className="h-4 w-4 text-[#a2baff]" aria-hidden="true" /> Continuar con Google
+                      </button>
+                    )}
 
-                    <details className="rounded-md border border-[#334155] px-3 py-2">
-                      <summary className="cursor-pointer py-1.5 text-sm font-semibold text-[#CBD5E1]">Vincular sesión existente</summary>
+                    <details className="rounded-xl border border-[#353a45] bg-[#191c22]/60 px-3 py-2">
+                      <summary className="cursor-pointer py-1 text-xs font-medium text-[#adb4c4] hover:text-[#f3f4f7]">Vincular sesión existente</summary>
                       <div className="mt-2 space-y-2">
                         <button type="button" onClick={() => void handlePasteAndApply()} disabled={sessionLoading}
-                          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-[#1E293B] px-3 text-xs font-semibold hover:bg-[#334155] disabled:opacity-60">
-                          <Clipboard className="h-4 w-4 text-[#38BDF8]" aria-hidden="true" />
+                          className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#353a45] bg-[#191c22] px-3 text-xs font-semibold hover:bg-[#20252f] disabled:opacity-60">
+                          <Clipboard className="h-4 w-4 text-[#a2baff]" aria-hidden="true" />
                           {sessionLoading ? 'Vinculando...' : 'Pegar sesión del portapapeles'}
                         </button>
                         <form onSubmit={event => { event.preventDefault(); void handleApplySession(sessionInput); }} className="flex gap-2">
                           <input type="text" aria-label="Token o URL de sesión" placeholder="O pegar token / URL aquí..." value={sessionInput}
                             onChange={event => setSessionInput(event.target.value)}
-                            className="min-w-0 flex-1 rounded-md border border-[#334155] bg-[#070D1B] px-3 py-2 text-xs placeholder:text-[#94A3B8] focus-visible:border-[#0088FF] focus-visible:outline-none" />
+                            className="min-w-0 flex-1 rounded-lg border border-[#353a45] bg-[#101216] px-3 py-2 text-xs placeholder:text-[#6b7280] focus-visible:border-[#a2baff] focus-visible:outline-none" />
                           <button type="submit" disabled={sessionLoading || !sessionInput.trim()}
-                            className="min-h-11 rounded-md bg-blue-600 px-4 text-xs font-semibold hover:bg-blue-700 disabled:opacity-50">
+                            className="min-h-10 rounded-lg border border-[#3b507a] bg-[#1b2437] px-4 text-xs font-semibold text-[#f3f4f7] hover:bg-[#26334e] disabled:opacity-50">
                             Usar
                           </button>
                         </form>
@@ -443,7 +479,7 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
                   {(state.status === 'error' || state.status === 'denied') && (
                     <button type="button"
                       onClick={() => state.status === 'denied' ? void signOut() : void retryVerification()}
-                      className="mt-3 min-h-11 w-full rounded-md text-sm font-medium text-[#CBD5E1] hover:text-white">
+                      className="mt-3 min-h-10 w-full rounded-lg text-xs font-medium text-[#adb4c4] hover:text-white">
                       {state.status === 'denied' ? 'Usar otra cuenta' : 'Reintentar'}
                     </button>
                   )}
@@ -451,8 +487,9 @@ export const DomesticAuthGate: React.FC<{ children: React.ReactNode }> = ({ chil
               )}
             </div>
           </main>
-          <footer className="flex flex-wrap items-center justify-between gap-4 text-xs font-semibold uppercase text-[#94A3B8]">
+          <footer className="flex flex-wrap items-center justify-between gap-4 text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
             <span>© {new Date().getFullYear()} Agenor Domestic</span>
+            <span>Finanzas del Hogar</span>
           </footer>
         </div>
       </section>
