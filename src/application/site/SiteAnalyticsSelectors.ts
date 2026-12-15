@@ -2,7 +2,7 @@ import { DomAccountDTO, DomJournalEntryDTO } from '../../domain/repositories/IAc
 import { TransactionItem } from '../../presentation/components/TransactionsPanel';
 import { DomVentureDTO } from '../../domain/ventures/DomVenture';
 import { DomExpenseDTO } from '../../domain/expenses/DomExpense';
-import { Debt } from '../../../deudas/domain/debt';
+import { Debt, projectInstallments } from '../../../deudas/domain/debt';
 import { Creditor } from '../../../acreedores/domain/creditor';
 import { DomFixedAssetDTO } from '../../domain/assets/DomFixedAsset';
 import { MonthlyCashSnapshot, cardPlanAmounts, pendingBillAmount } from '../../domain/cashflow/MonthlyCashPlan';
@@ -393,6 +393,17 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     }
   }
 
+  const debtScheduleById = new Map<string, Map<string, number>>();
+  for (const d of data.debts) {
+    if (d.balance <= 0 || !d.terms) continue;
+    const perMonth = new Map<string, number>();
+    for (const inst of projectInstallments(d.terms)) {
+      const ym = inst.dueOn.slice(0, 7);
+      perMonth.set(ym, (perMonth.get(ym) ?? 0) + inst.paymentCents / 100);
+    }
+    debtScheduleById.set(d.id, perMonth);
+  }
+
   let runningArs = resumen.disponibleArs;
   let runningUsd = resumen.disponibleUsd;
 
@@ -406,9 +417,14 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     const cuotasTarjeta = (data.cashSnapshot?.plans ?? [])
       .filter((p) => p.month === ym)
       .reduce((s, p) => s + (p.planned ?? p.total), 0);
-    const otrosPagos = (data.cashSnapshot?.bills ?? [])
+    const billsDue = (data.cashSnapshot?.bills ?? [])
       .filter((b) => (b.dueDate ?? b.date).slice(0, 7) === ym)
       .reduce((s, b) => s + pendingBillAmount(b).toAmount(), 0);
+    let debtDue = 0;
+    debtScheduleById.forEach((perMonth) => {
+      debtDue += perMonth.get(ym) ?? 0;
+    });
+    const otrosPagos = billsDue + debtDue;
     const usdMonth = usdActivityByMonth.get(ym);
     const compraUsdArs = Math.max(0, usdMonth?.compraArs ?? 0);
     const reintegroImpuestos = data.transactions
@@ -465,6 +481,17 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
         label: `${e.supplierName} · ${e.concept}`,
         values: months.map((ym) => -getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym)),
       })),
+    ...data.debts
+      .filter((d) => d.balance > 0 && d.terms)
+      .map((d) => {
+        const perMonth = debtScheduleById.get(d.id);
+        return {
+          id: `d-${d.id}`,
+          group: 'Cuotas de deudas',
+          label: `${d.creditor} · ${d.type}`,
+          values: months.map((ym) => -(perMonth?.get(ym) ?? 0)),
+        };
+      }),
   ];
 
   return { months, arsCols, usdCols, itemizedRows };
