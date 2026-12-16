@@ -24,12 +24,16 @@ interface HistoricoViewProps {
   dataset: DomesticSiteDataset;
   periodFilter: PeriodFilterState;
   onApplyPeriod: (next: PeriodFilterState) => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }
 
 export const HistoricoView: React.FC<HistoricoViewProps> = ({
   dataset,
   periodFilter,
   onApplyPeriod,
+  onRefresh,
+  isRefreshing = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [drilldown, setDrilldown] = useState<'ingresos' | 'egresos' | null>(null);
@@ -153,6 +157,8 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
         onApply={onApplyPeriod}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onRefresh={onRefresh}
+        isRefreshing={isRefreshing}
       />
 
       <div className={`grid gap-6 ${drilldown ? 'xl:grid-cols-12' : 'grid-cols-1'}`}>

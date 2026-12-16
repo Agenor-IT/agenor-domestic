@@ -794,6 +794,15 @@ export const App: React.FC = () => {
               onNewTransaction={() => handleOpenNewTransactionModal()}
               onOpenTransfer={() => setIsTransferModalOpen(true)}
               onOpenUsdExchange={() => setIsUsdModalOpen(true)}
+              onRefresh={invalidateAllDomesticQueries}
+              isRefreshing={
+                journalQuery.isFetching ||
+                accountsLoading ||
+                debtsQuery.isFetching ||
+                fixedAssetsQuery.isFetching ||
+                cardsQuery.isFetching ||
+                cashSnapshotQuery.isFetching
+              }
             />
           )}
           {currentTab === 'flujo' && (
@@ -802,6 +811,13 @@ export const App: React.FC = () => {
               periodFilter={periodFilter}
               onApplyPeriod={setPeriodFilter}
               onOpenCardsPlanner={() => handleTabChange('planificador')}
+              onRefresh={invalidateAllDomesticQueries}
+              isRefreshing={
+                journalQuery.isFetching ||
+                accountsLoading ||
+                debtsQuery.isFetching ||
+                cashSnapshotQuery.isFetching
+              }
             />
           )}
           {currentTab === 'historico' && (
@@ -809,6 +825,8 @@ export const App: React.FC = () => {
               dataset={siteDataset}
               periodFilter={periodFilter}
               onApplyPeriod={setPeriodFilter}
+              onRefresh={invalidateAllDomesticQueries}
+              isRefreshing={journalQuery.isFetching || accountsLoading}
             />
           )}
           {currentTab === 'presupuesto' && (
@@ -818,6 +836,14 @@ export const App: React.FC = () => {
               onApplyPeriod={setPeriodFilter}
               onOpenBudgetEditor={() => handleTabChange('presupuesto-editor')}
               onSaveUsdRate={saveUsdExchangeRate}
+              onRefresh={invalidateAllDomesticQueries}
+              isRefreshing={
+                journalQuery.isFetching ||
+                accountsLoading ||
+                debtsQuery.isFetching ||
+                budgetExpenses.isFetching ||
+                venturesQuery.isFetching
+              }
             />
           )}
           {currentTab === 'presupuesto-vs-historico' && (
@@ -825,6 +851,14 @@ export const App: React.FC = () => {
               dataset={siteDataset}
               periodFilter={periodFilter}
               onApplyPeriod={setPeriodFilter}
+              onRefresh={invalidateAllDomesticQueries}
+              isRefreshing={
+                journalQuery.isFetching ||
+                accountsLoading ||
+                debtsQuery.isFetching ||
+                budgetExpenses.isFetching ||
+                venturesQuery.isFetching
+              }
             />
           )}
           {(currentTab === 'bienes' || currentTab === 'deudas' || currentTab === 'bienes-deudas') && (
@@ -841,6 +875,7 @@ export const App: React.FC = () => {
               accountingRepo={accountingRepo}
               onDataChanged={invalidateAllDomesticQueries}
               sectionMode={currentTab === 'deudas' ? 'deudas' : 'bienes'}
+              isRefreshing={debtsQuery.isFetching || fixedAssetsQuery.isFetching || accountsLoading}
             />
           )}
           {currentTab === 'creditos' && (
@@ -856,6 +891,7 @@ export const App: React.FC = () => {
               }
               usdExchangeRate={usdExchangeRate}
               onDataChanged={invalidateAllDomesticQueries}
+              isRefreshing={cardsQuery.isFetching || accountsLoading}
             />
           )}
           {currentTab.startsWith('diario/') && (

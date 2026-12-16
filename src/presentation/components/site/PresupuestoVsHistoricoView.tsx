@@ -12,6 +12,8 @@ interface PresupuestoVsHistoricoViewProps {
   dataset: DomesticSiteDataset;
   periodFilter: PeriodFilterState;
   onApplyPeriod: (next: PeriodFilterState) => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }
 
 function formatPp(value: number): string {
@@ -26,6 +28,8 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
   dataset,
   periodFilter,
   onApplyPeriod,
+  onRefresh,
+  isRefreshing = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const currentYear = Number(argentinaDate().slice(0, 4));
@@ -125,6 +129,8 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
         onApply={onApplyPeriod}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onRefresh={onRefresh}
+        isRefreshing={isRefreshing}
       />
 
       <div className="site-table-wrap">

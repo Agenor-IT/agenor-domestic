@@ -13,6 +13,13 @@ if ('serviceWorker' in navigator && import.meta.env.DEV) {
       registration.unregister();
     }
   });
+} else if ('serviceWorker' in navigator) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
 }
 
 window.addEventListener('vite:preloadError', () => {

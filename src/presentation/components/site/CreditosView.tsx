@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CreditCard, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { CreditCard, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { supabase } from '../../../infrastructure/supabaseClient';
 import type { DomCardDTO } from '../../../application/site/SiteAnalyticsSelectors';
 import { confirmDomesticAction } from '../DomesticConfirmation';
@@ -13,6 +13,7 @@ interface CreditosViewProps {
   cardFutureUnaccrued: number;
   usdExchangeRate: number;
   onDataChanged: () => void;
+  isRefreshing?: boolean;
 }
 
 export const CreditosView: React.FC<CreditosViewProps> = ({
@@ -23,6 +24,7 @@ export const CreditosView: React.FC<CreditosViewProps> = ({
   cardFutureUnaccrued,
   usdExchangeRate,
   onDataChanged,
+  isRefreshing = false,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<DomCardDTO | null>(null);
@@ -242,14 +244,26 @@ export const CreditosView: React.FC<CreditosViewProps> = ({
             Créditos y Líneas
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#3b507a] bg-[#1b2437] px-3 py-1.5 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Agregar tarjeta / línea
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onDataChanged}
+            disabled={isRefreshing}
+            title="Actualizar tarjetas y cupos desde Supabase sin recargar el navegador"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)] disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>Actualizar</span>
+          </button>
+          <button
+            type="button"
+            onClick={openNew}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#3b507a] bg-[#1b2437] px-3 py-1.5 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Agregar tarjeta / línea
+          </button>
+        </div>
       </header>
 
       {error && !modalOpen && (

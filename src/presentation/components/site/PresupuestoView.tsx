@@ -15,6 +15,8 @@ interface PresupuestoViewProps {
   onApplyPeriod: (next: PeriodFilterState) => void;
   onOpenBudgetEditor: () => void;
   onSaveUsdRate?: (rate: number) => Promise<void>;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }
 
 export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
@@ -23,6 +25,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
   onApplyPeriod,
   onOpenBudgetEditor,
   onSaveUsdRate,
+  onRefresh,
+  isRefreshing = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingRate, setEditingRate] = useState(false);
@@ -183,6 +187,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
         onApply={onApplyPeriod}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onRefresh={onRefresh}
+        isRefreshing={isRefreshing}
       />
 
       <div className="site-table-wrap">

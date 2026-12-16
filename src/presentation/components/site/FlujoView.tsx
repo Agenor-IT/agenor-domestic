@@ -13,6 +13,8 @@ interface FlujoViewProps {
   periodFilter: PeriodFilterState;
   onApplyPeriod: (next: PeriodFilterState) => void;
   onOpenCardsPlanner: () => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }
 
 export const FlujoView: React.FC<FlujoViewProps> = ({
@@ -20,6 +22,8 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   periodFilter,
   onApplyPeriod,
   onOpenCardsPlanner,
+  onRefresh,
+  isRefreshing = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [notesQuery, setNotesQuery] = useState('');
@@ -106,6 +110,8 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         onApply={onApplyPeriod}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onRefresh={onRefresh}
+        isRefreshing={isRefreshing}
       />
 
       {/* Flujo en pesos */}

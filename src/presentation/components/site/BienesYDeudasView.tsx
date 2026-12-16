@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Eye, Pencil, Plus, Trash2, Wallet, X } from 'lucide-react';
+import { Calendar, Eye, Pencil, Plus, RefreshCw, Trash2, Wallet, X } from 'lucide-react';
 import { DomAccountDTO } from '../../../domain/repositories/IAccountingRepository';
 import { DomFixedAssetDTO, FixedAssetCategory } from '../../../domain/assets/DomFixedAsset';
 import { SupabaseDomFixedAssetRepository } from '../../../infrastructure/SupabaseDomFixedAssetRepository';
@@ -33,6 +33,7 @@ interface BienesYDeudasViewProps {
   accountingRepo: SupabaseDomAccountingRepository;
   onDataChanged: () => void;
   sectionMode?: 'all' | 'bienes' | 'deudas';
+  isRefreshing?: boolean;
 }
 
 const ASSET_TYPE_LABELS: Record<FixedAssetCategory, string> = {
@@ -66,6 +67,7 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
   accountingRepo,
   onDataChanged,
   sectionMode = 'all',
+  isRefreshing = false,
 }) => {
   const [assetFilter, setAssetFilter] = useState<'todos' | 'inmuebles' | 'vehiculos' | 'otros'>('todos');
   const [bannerError, setBannerError] = useState<string | null>(null);
@@ -511,6 +513,16 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onDataChanged}
+            disabled={isRefreshing}
+            title="Actualizar bienes y deudas desde Supabase sin recargar el navegador"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)] disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>Actualizar</span>
+          </button>
           {sectionMode !== 'deudas' && (
             <button
               type="button"

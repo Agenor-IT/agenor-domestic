@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, X } from 'lucide-react';
+import { RefreshCw, Search, X } from 'lucide-react';
 import {
   PeriodFilterMode,
   PeriodFilterState,
@@ -14,6 +14,8 @@ interface PeriodFilterBarProps {
   searchPlaceholder?: string;
   hideSearch?: boolean;
   rightSlot?: React.ReactNode;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }
 
 const MODE_OPTIONS: { value: PeriodFilterMode; label: string }[] = [
@@ -38,6 +40,8 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
   searchPlaceholder = 'Ej. combustible',
   hideSearch = false,
   rightSlot,
+  onRefresh,
+  isRefreshing = false,
 }) => {
   const [draft, setDraft] = useState<PeriodFilterState>(filter);
 
@@ -229,33 +233,60 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
               Limpiar
             </button>
           )}
+
+          {onRefresh && (rightSlot || hideSearch) && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              title="Actualizar datos desde Supabase sin recargar el navegador"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-sm font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>Actualizar</span>
+            </button>
+          )}
         </form>
 
         {rightSlot ? (
           <div className="flex flex-wrap items-stretch gap-2">{rightSlot}</div>
         ) : !hideSearch ? (
-          <div className="flex flex-col gap-1 lg:w-72">
+          <div className="flex flex-col gap-1 lg:min-w-[22rem]">
             <label htmlFor="site-global-search" className="text-[11px] font-medium text-[var(--muted)]">
               Buscar en esta pantalla
             </label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
-              <input
-                id="site-global-search"
-                type="text"
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                placeholder={searchPlaceholder}
-                className={`${inputClass} w-full pl-8 pr-8`}
-              />
-              {searchQuery && (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+                <input
+                  id="site-global-search"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className={`${inputClass} w-full pl-8 pr-8`}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Limpiar búsqueda"
+                    onClick={() => onSearchChange('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              {onRefresh && (
                 <button
                   type="button"
-                  aria-label="Limpiar búsqueda"
-                  onClick={() => onSearchChange('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
+                  onClick={onRefresh}
+                  disabled={isRefreshing}
+                  title="Actualizar datos desde Supabase sin recargar el navegador"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-sm font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)] disabled:opacity-60"
                 >
-                  <X className="h-4 w-4" />
+                  <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                  <span>Actualizar</span>
                 </button>
               )}
             </div>

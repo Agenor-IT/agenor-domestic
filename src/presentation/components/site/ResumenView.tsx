@@ -28,6 +28,8 @@ interface ResumenViewProps {
   onNewTransaction: () => void;
   onOpenTransfer?: () => void;
   onOpenUsdExchange?: () => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }
 
 export const ResumenView: React.FC<ResumenViewProps> = ({
@@ -38,6 +40,8 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   onNewTransaction,
   onOpenTransfer,
   onOpenUsdExchange,
+  onRefresh,
+  isRefreshing = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const currentYm = argentinaDate().slice(0, 7);
@@ -194,6 +198,8 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
         onApply={onApplyPeriod}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onRefresh={onRefresh}
+        isRefreshing={isRefreshing}
       />
 
       {/* Indicadores principales */}
