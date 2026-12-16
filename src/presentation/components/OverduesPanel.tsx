@@ -1,134 +1,155 @@
-import React, { useState } from 'react';
-import { TransactionItem } from './TransactionsPanel';
+import React, { useMemo, useState } from 'react';
+import { CheckCircle, Clock3, Search, X } from 'lucide-react';
 import { Money } from '../../domain/shared/Money';
-import { TableSearchFilter } from './TableSearchFilter';
-import { Clock3, CheckCircle } from 'lucide-react';
+import { TransactionItem } from './TransactionsPanel';
+import { SiteDetailsAccordion } from './site/SitePrimitives';
 
-export const OverduesPanel: React.FC<{ transactions: TransactionItem[] }> = ({ transactions }) => {
+export const OverduesPanel: React.FC<{ transactions: TransactionItem[] }> = ({
+  transactions,
+}) => {
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'pending' | 'receivables'>('pending');
 
-  const openOperations = transactions
-    .filter(item => item.paymentCondition === 'cta_cte' && item.journalEntryId != null)
-    .map(item => {
-      const settled = transactions.filter(payment => payment.settlesTransactionId === item.id)
-        .reduce((sum, payment) => sum + payment.amount, 0);
-      return {
-        direction: item.direction,
-        label: `${item.counterparty || item.description} · ${item.opNumber || item.occurredOn}`,
-        amount: Math.round((item.amount - settled) * 100) / 100,
-        note: 'Sin vencimiento registrado'
-      };
-    }).filter(item => item.amount > 0 && item.label.toLowerCase().includes(searchTerm.toLowerCase()));
-  const pendingList = openOperations.filter(item => item.direction === 'expense');
-  const receivablesList = openOperations.filter(item => item.direction === 'income');
+  const openOperations = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return transactions
+      .filter((item) => item.paymentCondition === 'cta_cte' && item.journalEntryId != null)
+      .map((item) => {
+        const settled = transactions
+          .filter((payment) => payment.settlesTransactionId === item.id)
+          .reduce((sum, payment) => sum + payment.amount, 0);
+        return {
+          direction: item.direction,
+          label: `${item.counterparty || item.description} · ${item.opNumber || item.occurredOn}`,
+          amount: Math.round((item.amount - settled) * 100) / 100,
+          note: 'Sin vencimiento registrado',
+        };
+      })
+      .filter((item) => item.amount > 0 && (!q || item.label.toLowerCase().includes(q)));
+  }, [transactions, searchTerm]);
+
+  const pendingList = useMemo(
+    () => openOperations.filter((item) => item.direction === 'expense'),
+    [openOperations]
+  );
+  const receivablesList = useMemo(
+    () => openOperations.filter((item) => item.direction === 'income'),
+    [openOperations]
+  );
+
+  const activeRows = activeTab === 'pending' ? pendingList : receivablesList;
 
   return (
-    <div className="space-y-6">
-      <p className="text-xs text-gray-500 dark:text-gray-400">Saldos de operaciones a cuenta corriente, descontando cobros y pagos registrados. Sin fecha de vencimiento no se califican como atrasos.</p>
-      <div className="bg-white dark:bg-[#0F172A] border border-gray-200 dark:border-gray-800 rounded-2xl shadow-sm overflow-hidden">
-        <TableSearchFilter
-          searchTerm={searchTerm}
-          onSearchChange={setSearchTerm}
-          placeholder="Buscar compromiso o cobro..."
-          extraControls={
-            <div className="flex w-full sm:w-auto bg-gray-200/80 dark:bg-gray-800 p-1 rounded-xl">
+    <SiteDetailsAccordion
+      title="Cuentas corrientes abiertas (por pagar y por cobrar)"
+      subtitle="Saldos pendientes descontando cobros y pagos"
+      count={pendingList.length + receivablesList.length}
+      defaultOpen={pendingList.length + receivablesList.length > 0}
+    >
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Buscar compromiso o cobro..."
+              className="h-8 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] pl-8 pr-7 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
+            />
+            {searchTerm && (
               <button
-                onClick={() => setActiveTab('pending')}
-                className={`flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer text-center whitespace-nowrap ${
-                  activeTab === 'pending'
-                    ? 'bg-[#12355b] dark:bg-[#0088FF] text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
-                }`}
+                type="button"
+                aria-label="Limpiar búsqueda"
+                onClick={() => setSearchTerm('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
               >
-                Por pagar ({pendingList.length})
+                <X className="h-3.5 w-3.5" />
               </button>
-              <button
-                onClick={() => setActiveTab('receivables')}
-                className={`flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer text-center whitespace-nowrap ${
-                  activeTab === 'receivables'
-                    ? 'bg-[#12355b] dark:bg-[#0088FF] text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
-                }`}
-              >
-                Por cobrar ({receivablesList.length})
-              </button>
-            </div>
-          }
-        />
+            )}
+          </div>
 
-        <div className="p-3 sm:p-4 lg:p-6">
-          {activeTab === 'pending' ? (
-            <div className="mobile-card-container overflow-x-auto scrollbar-thin border border-gray-200 dark:border-gray-800 rounded-xl">
-              <table className="mobile-record-table w-full min-w-[540px] text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-gray-100 dark:bg-gray-800/80 text-gray-700 dark:text-gray-300 font-bold uppercase tracking-wider border-b border-gray-200 dark:border-gray-800">
-                    <th className="py-3 px-4 sticky left-0 bg-gray-100 dark:bg-gray-800/80 z-10">Compromiso</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Estado / Vencimiento</th>
-                    <th className="py-3 px-4 text-right whitespace-nowrap">Monto Pendiente</th>
+          <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--bg)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('pending')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                activeTab === 'pending'
+                  ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                  : 'text-[var(--muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              Por pagar ({pendingList.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('receivables')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                activeTab === 'receivables'
+                  ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                  : 'text-[var(--muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              Por cobrar ({receivablesList.length})
+            </button>
+          </div>
+        </div>
+
+        <div className="site-table-wrap">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-[var(--line)] bg-[var(--table-head,#202633)] text-xs font-medium text-[var(--muted)]">
+                <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left whitespace-nowrap">
+                  {activeTab === 'pending' ? 'Compromiso' : 'Cliente / Deudor'}
+                </th>
+                <th className="px-3.5 py-2.5 text-left whitespace-nowrap">Estado / Vencimiento</th>
+                <th className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                  {activeTab === 'pending' ? 'Monto pendiente' : 'Monto a cobrar'}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {activeRows.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="px-4 py-6 text-center text-xs text-[var(--muted)]">
+                    {activeTab === 'pending'
+                      ? 'No hay obligaciones en cuenta corriente pendientes.'
+                      : 'No hay cobros en cuenta corriente pendientes.'}
+                  </td>
+                </tr>
+              ) : (
+                activeRows.map((item, idx) => (
+                  <tr
+                    key={`${activeTab}-${idx}`}
+                    className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]"
+                  >
+                    <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 font-medium text-[var(--text)] whitespace-nowrap">
+                      <span className="inline-flex items-center gap-2">
+                        {activeTab === 'pending' ? (
+                          <Clock3 className="h-3.5 w-3.5 shrink-0 text-[#a2baff]" />
+                        ) : (
+                          <CheckCircle className="h-3.5 w-3.5 shrink-0 text-[var(--green)]" />
+                        )}
+                        {item.label}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-2.5 text-xs text-[var(--muted)] whitespace-nowrap">
+                      {activeTab === 'pending' ? item.note : 'Pendiente de cobro'}
+                    </td>
+                    <td
+                      className={`px-3.5 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap ${
+                        activeTab === 'pending' ? 'text-[var(--red)]' : 'text-[var(--green)]'
+                      }`}
+                    >
+                      {Money.fromAmount(item.amount).toFormattedString()}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
-                  {pendingList.map((item, idx) => (
-                    <tr key={idx} className="record-row hover:bg-blue-50/20 dark:hover:bg-blue-950/20 transition-colors">
-                      <td data-label="Compromiso" data-primary="true" className="py-3 px-4 font-semibold text-gray-900 dark:text-gray-100 sticky left-0 bg-white dark:bg-[#0F172A] z-10">
-                        <span className="flex items-center gap-2"><Clock3 className="w-4 h-4 text-blue-500 shrink-0" />{item.label}</span>
-                      </td>
-                      <td data-label="Estado / Vencimiento" className="py-3 px-4 font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">
-                        {item.note || 'Pendiente de cancelación'}
-                      </td>
-                      <td data-label="Monto pendiente" className="py-3 px-4 text-right font-bold text-[#b54747] dark:text-red-400 table-cell-num text-sm whitespace-nowrap">
-                        {Money.fromAmount(item.amount).toFormattedString()}
-                      </td>
-                    </tr>
-                  ))}
-                  {pendingList.length === 0 && (
-                    <tr>
-                      <td colSpan={3} className="text-center py-8 text-gray-400 font-medium">
-                        No se encontraron obligaciones pendientes coincidentes.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="mobile-card-container overflow-x-auto scrollbar-thin border border-gray-200 dark:border-gray-800 rounded-xl">
-              <table className="mobile-record-table w-full min-w-[540px] text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-gray-100 dark:bg-gray-800/80 text-gray-700 dark:text-gray-300 font-bold uppercase tracking-wider border-b border-gray-200 dark:border-gray-800">
-                    <th className="py-3 px-4 sticky left-0 bg-gray-100 dark:bg-gray-800/80 z-10">Cliente / Deudor</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Estado</th>
-                    <th className="py-3 px-4 text-right whitespace-nowrap">Monto a Cobrar</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
-                  {receivablesList.map((item, idx) => (
-                    <tr key={idx} className="record-row hover:bg-emerald-50/20 dark:hover:bg-emerald-950/20 transition-colors">
-                      <td data-label="Cliente / Deudor" data-primary="true" className="py-3 px-4 font-semibold text-gray-900 dark:text-gray-100 sticky left-0 bg-white dark:bg-[#0F172A] z-10">
-                        <span className="flex items-center gap-2"><CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />{item.label}</span>
-                      </td>
-                      <td data-label="Estado" className="py-3 px-4 font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                        Pendiente de cobro
-                      </td>
-                      <td data-label="Monto a cobrar" className="py-3 px-4 text-right font-bold text-[#0f8a5f] dark:text-emerald-400 table-cell-num text-sm whitespace-nowrap">
-                        {Money.fromAmount(item.amount).toFormattedString()}
-                      </td>
-                    </tr>
-                  ))}
-                  {receivablesList.length === 0 && (
-                    <tr>
-                      <td colSpan={3} className="text-center py-8 text-gray-400 font-medium">
-                        No se encontraron cobros pendientes coincidentes.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
-    </div>
+    </SiteDetailsAccordion>
   );
 };
