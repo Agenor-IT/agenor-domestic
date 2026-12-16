@@ -45,62 +45,76 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
     return selectDiarioRows(dataset, drilldown);
   }, [dataset, drilldown]);
 
+  const visibleMonths = useMemo(() => {
+    if (periodFilter.mode !== 'todos') return comparison.months;
+    const active = comparison.months.filter((ym) => {
+      const b = comparison.actualByMonth.get(ym);
+      return (b?.income ?? 0) > 0 || (b?.expense ?? 0) > 0;
+    });
+    return active.length > 0 ? active : comparison.months;
+  }, [comparison, periodFilter.mode]);
+
   const summaryRows = useMemo(() => {
-    const { months, actualByMonth } = comparison;
+    const { actualByMonth } = comparison;
     const rows = [
       {
         key: 'ingresos',
         label: 'Ingresos',
         action: () => setDrilldown('ingresos'),
         actionTitle: 'Ver diario de ingresos',
-        values: months.map((ym) => actualByMonth.get(ym)?.income ?? 0),
+        values: visibleMonths.map((ym) => actualByMonth.get(ym)?.income ?? 0),
         format: (v: number) => formatArs(v),
         tone: 'text-[var(--green)]',
+        dynamicSign: false,
       },
       {
         key: 'egresos',
         label: 'Egresos',
         action: () => setDrilldown('egresos'),
         actionTitle: 'Ver diario de egresos',
-        values: months.map((ym) => actualByMonth.get(ym)?.expense ?? 0),
+        values: visibleMonths.map((ym) => actualByMonth.get(ym)?.expense ?? 0),
         format: (v: number) => formatArs(v),
         tone: 'text-[var(--red)]',
+        dynamicSign: false,
       },
       {
         key: 'ahorro',
         label: 'Ahorro neto',
-        values: months.map((ym) => {
+        values: visibleMonths.map((ym) => {
           const b = actualByMonth.get(ym);
           return (b?.income ?? 0) - (b?.expense ?? 0);
         }),
         format: (v: number) => formatArs(v),
-        tone: 'text-[var(--text)] font-semibold',
+        tone: 'font-semibold',
+        dynamicSign: true,
       },
       {
         key: 'tasa',
         label: 'Tasa de ahorro',
-        values: months.map((ym) => {
+        values: visibleMonths.map((ym) => {
           const b = actualByMonth.get(ym);
           if (!b || b.income <= 0) return 0;
           return ((b.income - b.expense) / b.income) * 100;
         }),
         format: (v: number) => formatPercent(v),
         tone: 'text-[var(--navy)]',
+        dynamicSign: false,
       },
       {
         key: 'impuestos',
         label: 'Impuestos y percepciones (% de egresos)',
-        values: months.map((ym) => {
+        values: visibleMonths.map((ym) => {
           const b = actualByMonth.get(ym);
           if (!b || b.expense <= 0) return 0;
           return (b.tax / b.expense) * 100;
         }),
         format: (v: number) => formatPercent(v),
         tone: 'text-[var(--muted)]',
+        dynamicSign: false,
       },
     ];
     return q ? rows.filter((r) => r.label.toLowerCase().includes(q)) : rows;
-  }, [comparison, q]);
+  }, [comparison, visibleMonths, q]);
 
   const drilldownCols: SiteColumn<(typeof drilldownRows)[number]>[] = [
     { key: 'date', label: 'Fecha', sortValue: (r) => r.date, render: (r) => formatDateShort(r.date) },
@@ -111,8 +125,21 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
     { key: 'balance', label: 'Saldo', align: 'right', sortValue: (r) => r.balance, render: (r) => formatArs(r.balance) },
   ];
 
-  const incomeCats = comparison.incomeCategories.filter((c) => !q || c.toLowerCase().includes(q));
-  const expenseCats = comparison.expenseCategories.filter((c) => !q || c.toLowerCase().includes(q));
+  const incomeCats = useMemo(
+    () =>
+      comparison.incomeCategories
+        .filter((c) => !q || c.toLowerCase().includes(q))
+        .filter((c) => visibleMonths.some((ym) => (comparison.actualByMonth.get(ym)?.incomeCats.get(c) ?? 0) > 0)),
+    [comparison, visibleMonths, q]
+  );
+
+  const expenseCats = useMemo(
+    () =>
+      comparison.expenseCategories
+        .filter((c) => !q || c.toLowerCase().includes(q))
+        .filter((c) => visibleMonths.some((ym) => (comparison.actualByMonth.get(ym)?.expenseCats.get(c) ?? 0) > 0)),
+    [comparison, visibleMonths, q]
+  );
 
   return (
     <div className="space-y-6">
@@ -137,7 +164,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                   <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left whitespace-nowrap">
                     Concepto
                   </th>
-                  {comparison.months.map((ym) => (
+                  {visibleMonths.map((ym) => (
                     <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
                       {formatMonthLabel(ym, 'numeric')}
                     </th>
@@ -163,8 +190,14 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                     </td>
                     {row.values.map((v, i) => (
                       <td
-                        key={comparison.months[i]}
-                        className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${row.tone}`}
+                        key={visibleMonths[i]}
+                        className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${
+                          row.dynamicSign
+                            ? v >= 0
+                              ? 'text-[var(--green)] font-semibold'
+                              : 'text-[var(--red)] font-semibold'
+                            : row.tone
+                        }`}
                       >
                         {row.format(v)}
                       </td>
@@ -183,7 +216,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                     <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left">
                       Concepto
                     </th>
-                    {comparison.months.map((ym) => (
+                    {visibleMonths.map((ym) => (
                       <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
                         {formatMonthLabel(ym, 'numeric')}
                       </th>
@@ -196,7 +229,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                       <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
                         {cat}
                       </td>
-                      {comparison.months.map((ym) => (
+                      {visibleMonths.map((ym) => (
                         <td key={ym} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--green)]">
                           {formatArs(comparison.actualByMonth.get(ym)?.incomeCats.get(cat) ?? 0)}
                         </td>
@@ -216,7 +249,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                     <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left">
                       Concepto
                     </th>
-                    {comparison.months.map((ym) => (
+                    {visibleMonths.map((ym) => (
                       <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
                         {formatMonthLabel(ym, 'numeric')}
                       </th>
@@ -229,7 +262,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                       <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
                         {cat}
                       </td>
-                      {comparison.months.map((ym) => (
+                      {visibleMonths.map((ym) => (
                         <td key={ym} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--red)]">
                           {formatArs(comparison.actualByMonth.get(ym)?.expenseCats.get(cat) ?? 0)}
                         </td>

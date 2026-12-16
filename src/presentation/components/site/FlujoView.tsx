@@ -31,15 +31,16 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 
   const arsRows = useMemo(
     () => [
-      { label: 'Saldo inicial', values: flow.arsCols.map((c) => c.saldoInicial), highlight: false },
-      { label: 'Cobros previstos', values: flow.arsCols.map((c) => c.cobros), positive: true },
-      { label: 'Pagos en efectivo y con transferencia', values: flow.arsCols.map((c) => -c.pagosEfectivo), negative: true },
-      { label: 'Cuotas programadas de tarjeta', values: flow.arsCols.map((c) => -c.cuotasTarjeta), negative: true },
-      { label: 'Otros pagos previstos en pesos', values: flow.arsCols.map((c) => -c.otrosPagos), negative: true },
-      { label: 'Compra de dólares · costo en pesos', values: flow.arsCols.map((c) => -c.compraUsdArs) },
-      { label: 'Reintegro estimado de impuestos · ARS', values: flow.arsCols.map((c) => c.reintegroImpuestos), positive: true },
-      { label: 'Flujo neto', values: flow.arsCols.map((c) => c.neto), highlight: true },
-      { label: 'Saldo final', values: flow.arsCols.map((c) => c.saldoFinal), highlight: true },
+      { label: 'Saldo inicial', values: flow.arsCols.map((c) => c.saldoInicial), highlight: false, dynamicSign: false },
+      { label: 'Cobros previstos', values: flow.arsCols.map((c) => c.cobros), positive: true, dynamicSign: false },
+      { label: 'Pagos operativos (efectivo y transferencia)', values: flow.arsCols.map((c) => -c.pagosEfectivo), negative: true, dynamicSign: false },
+      { label: 'Pagos de tarjeta de crédito (resumen y cuotas)', values: flow.arsCols.map((c) => -c.cuotasTarjeta), negative: true, dynamicSign: false },
+      { label: 'Deudas bancarias y financieras', values: flow.arsCols.map((c) => -c.deudasBancarias), negative: true, dynamicSign: false },
+      { label: 'Otros pagos previstos en pesos', values: flow.arsCols.map((c) => -c.otrosPagos), negative: true, dynamicSign: false },
+      { label: 'Compra de dólares · costo en pesos', values: flow.arsCols.map((c) => -c.compraUsdArs), dynamicSign: false },
+      { label: 'Reintegro estimado de impuestos · ARS', values: flow.arsCols.map((c) => c.reintegroImpuestos), positive: true, dynamicSign: false },
+      { label: 'Flujo neto', values: flow.arsCols.map((c) => c.neto), highlight: true, dynamicSign: true },
+      { label: 'Saldo final', values: flow.arsCols.map((c) => c.saldoFinal), highlight: true, dynamicSign: true },
     ].filter((r) => !q || r.label.toLowerCase().includes(q)),
     [flow.arsCols, q]
   );
@@ -65,9 +66,19 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     [flow.itemizedRows, q]
   );
 
+  const filteredBankDebts = useMemo(
+    () =>
+      flow.bankDebtRows.filter(
+        (r) => !q || r.creditor.toLowerCase().includes(q) || r.concept.toLowerCase().includes(q)
+      ),
+    [flow.bankDebtRows, q]
+  );
+
   const notes = useMemo(() => {
     const list = [
-      `Proyección generada desde saldo líquido real (${formatArs(flow.arsCols[0]?.saldoInicial ?? 0)}) y presupuestos activos.`,
+      `Criterio financiero real: parte de tu liquidez actual (${formatArs(flow.arsCols[0]?.saldoInicial ?? 0)}) y en el mes en curso solo suma/resta cobros y pagos pendientes.`,
+      'Ingresos recurrentes (alquileres y clientes) arrastran automáticamente el último cobro real confirmado del histórico.',
+      'Tarjetas y deudas bancarias impactan en la fecha real de pago/vencimiento (no al momento del devengamiento).',
       `Tarjetas y vencimientos cargados desde el planificador mensual (${dataset.cashSnapshot?.plans.length ?? 0} resúmenes).`,
     ];
     const nq = notesQuery.trim().toLowerCase();
@@ -107,9 +118,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                 <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left whitespace-nowrap">
                   Flujo en pesos
                 </th>
-                {flow.months.map((ym) => (
+                {flow.months.map((ym, idx) => (
                   <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                    {formatMonthLabel(ym, 'short')}
+                    {idx === 0 && ym === startYm ? `${formatMonthLabel(ym, 'short')} (rest.)` : formatMonthLabel(ym, 'short')}
                   </th>
                 ))}
               </tr>
@@ -129,7 +140,11 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                     <td
                       key={flow.months[idx]}
                       className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${
-                        row.positive && val > 0
+                        row.dynamicSign
+                          ? val >= 0
+                            ? 'text-[var(--green)]'
+                            : 'text-[var(--red)]'
+                          : row.positive && val > 0
                           ? 'text-[var(--green)]'
                           : row.negative && val < 0
                           ? 'text-[var(--red)]'
@@ -156,9 +171,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                 <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left whitespace-nowrap">
                   Mes
                 </th>
-                {flow.months.map((ym) => (
+                {flow.months.map((ym, idx) => (
                   <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                    {formatMonthLabel(ym, 'short')}
+                    {idx === 0 && ym === startYm ? `${formatMonthLabel(ym, 'short')} (rest.)` : formatMonthLabel(ym, 'short')}
                   </th>
                 ))}
               </tr>
@@ -181,6 +196,56 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         </div>
       </section>
 
+      <SiteDetailsAccordion title="Detalle de deudas bancarias proyectadas" count={filteredBankDebts.length}>
+        {filteredBankDebts.length === 0 ? (
+          <p className="text-xs text-[var(--muted)]">
+            No hay deudas bancarias ni financieras activas con cronograma cargado en Deudas.
+          </p>
+        ) : (
+          <div className="site-table-wrap">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[var(--line)] bg-[var(--table-head,#202633)] text-xs font-medium text-[var(--muted)]">
+                  <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left whitespace-nowrap">
+                    Acreedor / Préstamo
+                  </th>
+                  {flow.months.map((ym) => (
+                    <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                      {formatMonthLabel(ym, 'short')}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredBankDebts.map((debt) => (
+                  <tr key={debt.id} className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]">
+                    <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
+                      <span className="font-medium">{debt.creditor}</span>
+                      <span className="text-[11px] text-[var(--muted)] ml-1.5">· {debt.concept}</span>
+                    </td>
+                    {debt.values.map((v, i) => (
+                      <td key={flow.months[i]} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--red)]">
+                        {formatArs(v)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                <tr className="border-t border-[var(--line)] bg-[#1b2437]/40 font-semibold">
+                  <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap text-[var(--text)]">
+                    Total deudas bancarias y financieras
+                  </td>
+                  {flow.arsCols.map((c) => (
+                    <td key={c.ym} className="px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap text-[var(--red)]">
+                      {formatArs(-c.deudasBancarias)}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SiteDetailsAccordion>
+
       <SiteDetailsAccordion title="Detalle mensual en pesos" count={filteredItems.length}>
         <div className="site-table-wrap">
           <table className="w-full border-collapse text-sm">
@@ -189,9 +254,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                 <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left whitespace-nowrap">
                   Concepto
                 </th>
-                {flow.months.map((ym) => (
+                {flow.months.map((ym, idx) => (
                   <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                    {formatMonthLabel(ym, 'short')}
+                    {idx === 0 && ym === startYm ? `${formatMonthLabel(ym, 'short')} (rest.)` : formatMonthLabel(ym, 'short')}
                   </th>
                 ))}
               </tr>

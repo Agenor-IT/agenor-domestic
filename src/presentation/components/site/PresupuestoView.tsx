@@ -28,8 +28,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
   const [editingRate, setEditingRate] = useState(false);
   const [rateDraft, setRateDraft] = useState(dataset.usdExchangeRate ?? 1550);
   const [savingRate, setSavingRate] = useState(false);
-  const currentYear = Number(argentinaDate().slice(0, 4));
-  const startYm = `${currentYear}-01`;
+  const startYm = argentinaDate().slice(0, 7);
   const matrixMonths = useMemo(() => resolveMatrixMonths(periodFilter, startYm, 12), [periodFilter, startYm]);
   const comparison = useMemo(() => selectMonthlyComparison(dataset, startYm, matrixMonths), [dataset, startYm, matrixMonths]);
   const q = searchQuery.trim().toLowerCase();
@@ -40,30 +39,16 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
       {
         label: 'Ingresos',
         values: months.map((ym) => formatArs(budgetByMonth.get(ym)?.income ?? 0)),
-        tone: 'text-[var(--green)]',
+        valueTones: months.map(() => 'text-[var(--green)]'),
+        isTotal: false,
       },
       {
-        label: 'Egresos en pesos',
-        values: months.map((ym) => formatArs(budgetByMonth.get(ym)?.expenseArs ?? 0)),
-        tone: 'text-[var(--red)]',
-      },
-      {
-        label: 'Egresos en dólares',
-        values: months.map((ym) => formatUsd(budgetByMonth.get(ym)?.expenseUsd ?? 0)),
-        tone: 'text-[var(--muted)]',
-      },
-      {
-        label: 'Egresos en dólares convertidos a pesos',
-        values: months.map((ym) => formatArs((budgetByMonth.get(ym)?.expenseUsd ?? 0) * rate)),
-        tone: 'text-[var(--muted)]',
-      },
-      {
-        label: 'Egresos totales en pesos',
+        label: 'Egresos',
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
           return formatArs((b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate);
         }),
-        tone: 'text-[var(--red)] font-semibold',
+        valueTones: months.map(() => 'text-[var(--red)] font-semibold'),
         isTotal: true,
       },
       {
@@ -73,7 +58,13 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
           const totalOut = (b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate;
           return formatArs((b?.income ?? 0) - totalOut);
         }),
-        tone: 'text-[var(--text)] font-semibold',
+        valueTones: months.map((ym) => {
+          const b = budgetByMonth.get(ym);
+          const totalOut = (b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate;
+          return ((b?.income ?? 0) - totalOut) >= 0
+            ? 'text-[var(--green)] font-semibold'
+            : 'text-[var(--red)] font-semibold';
+        }),
         isTotal: true,
       },
       {
@@ -84,20 +75,37 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
           const totalOut = b.expenseArs + b.expenseUsd * rate;
           return formatPercent(((b.income - totalOut) / b.income) * 100);
         }),
-        tone: 'text-[var(--navy)]',
+        valueTones: months.map(() => 'text-[var(--navy)]'),
+        isTotal: false,
       },
       {
         label: 'Impuestos y percepciones (% de egresos)',
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
-          if (!b || b.expenseArs <= 0) return formatPercent(0);
-          return formatPercent((b.tax / b.expenseArs) * 100);
+          const totalOut = (b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate;
+          if (!b || totalOut <= 0) return formatPercent(0);
+          return formatPercent((b.tax / totalOut) * 100);
         }),
-        tone: 'text-[var(--muted)]',
+        valueTones: months.map(() => 'text-[var(--muted)]'),
+        isTotal: false,
       },
     ];
     return q ? rows.filter((r) => r.label.toLowerCase().includes(q)) : rows;
   }, [comparison, q]);
+
+  const usdDetailRows = useMemo(() => {
+    const { months, budgetByMonth, rate } = comparison;
+    return [
+      {
+        label: 'Egresos en dólares',
+        values: months.map((ym) => formatUsd(budgetByMonth.get(ym)?.expenseUsd ?? 0)),
+      },
+      {
+        label: 'Egresos en dólares convertidos a pesos',
+        values: months.map((ym) => formatArs((budgetByMonth.get(ym)?.expenseUsd ?? 0) * rate)),
+      },
+    ];
+  }, [comparison]);
 
   const incomeCats = comparison.incomeCategories.filter((c) => !q || c.toLowerCase().includes(q));
   const expenseCats = comparison.expenseCategories.filter((c) => !q || c.toLowerCase().includes(q));
@@ -209,7 +217,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                 {row.values.map((val, i) => (
                   <td
                     key={comparison.months[i]}
-                    className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${row.tone}`}
+                    className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${row.valueTones[i]}`}
                   >
                     {val}
                   </td>
@@ -219,6 +227,39 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
           </tbody>
         </table>
       </div>
+
+      <SiteDetailsAccordion title="Egresos en dólares (USD)" count={usdDetailRows.length}>
+        <div className="site-table-wrap">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-[var(--line)] bg-[var(--table-head,#283b55)] text-xs font-medium text-[var(--muted)]">
+                <th className="sticky left-0 z-10 bg-[var(--table-head,#283b55)] px-3.5 py-2.5 text-left">
+                  Concepto
+                </th>
+                {comparison.months.map((ym) => (
+                  <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                    {formatMonthLabel(ym, 'numeric')}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {usdDetailRows.map((row) => (
+                <tr key={row.label} className="border-b border-[var(--line)] last:border-b-0">
+                  <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
+                    {row.label}
+                  </td>
+                  {row.values.map((val, i) => (
+                    <td key={comparison.months[i]} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--muted)]">
+                      {val}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SiteDetailsAccordion>
 
       <SiteDetailsAccordion title="Ingresos por categoría" count={incomeCats.length}>
         <div className="site-table-wrap">

@@ -133,6 +133,160 @@ export function parseUsdUnitsFromMemo(text?: string | null): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function isCardDebt(d: Debt): boolean {
+  const c = normalizeText(d.creditor);
+  return c.includes('tarjeta') || c.includes('naranja');
+}
+
+function prevMonthYm(ym: string): string {
+  const [yStr, mStr] = ym.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m)) return ym;
+  if (m === 1) return `${y - 1}-12`;
+  return `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+const VENTURE_STOPWORDS = new Set([
+  'srl', 'sas', 'ltda', 'sa', 'distribuidora', 'ingenieria', 'cobro', 'licencia', 'servicio', 'servicios',
+]);
+
+function matchesVentureTx(v: DomVentureDTO, tx: TransactionItem): boolean {
+  if (tx.direction !== 'income' || tx.amount <= 0) return false;
+  const haystack = normalizeText(`${tx.counterparty || ''} ${tx.description}`);
+  if (
+    haystack.includes('rendimiento') ||
+    haystack.includes('reintegro') ||
+    haystack.includes('recupero') ||
+    haystack.includes('premio') ||
+    haystack.includes('ajuste')
+  ) {
+    return false;
+  }
+  const catNorm = normalizeText(v.category || '');
+  const clientNorm = normalizeText(v.clientName);
+  if (catNorm.includes('alquiler') || clientNorm.includes('inquilino')) {
+    return haystack.includes('alquiler') || haystack.includes('inquilino');
+  }
+  const keyTokens = clientNorm
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 4 && !VENTURE_STOPWORDS.has(t));
+  if (keyTokens.length === 0) return false;
+  return keyTokens.some((t) => haystack.includes(t));
+}
+
+function resolveVentureProjectedAmount(v: DomVentureDTO, ym: string, transactions: TransactionItem[]): number {
+  let latestDate = '';
+  let latestAmount: number | null = null;
+  for (const tx of transactions) {
+    const txYm = tx.occurredOn?.slice(0, 7);
+    if (!txYm || txYm > ym) continue;
+    if (!matchesVentureTx(v, tx)) continue;
+    if (tx.occurredOn >= latestDate) {
+      latestDate = tx.occurredOn;
+      latestAmount = tx.amount;
+    }
+  }
+  return latestAmount !== null ? latestAmount : getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym);
+}
+
+function matchesExpenseTx(e: DomExpenseDTO, tx: TransactionItem): boolean {
+  if (tx.direction !== 'expense' || tx.amount <= 0) return false;
+  const haystack = normalizeText(`${tx.counterparty || ''} ${tx.description}`);
+  const sup = normalizeText(e.supplierName);
+  const con = normalizeText(e.concept);
+  if (sup.includes('alimentaria') || con.includes('alimentaria')) return haystack.includes('alimentaria');
+  if (sup.includes('afip') || con.includes('monotributo')) return haystack.includes('afip') || haystack.includes('monotributo');
+  if (sup.includes('medico') || con.includes('medico')) return haystack.includes('medico') || haystack.includes('fonoaudiolog');
+  if (sup.includes('epec')) return haystack.includes('epec');
+  if (sup.includes('ecogas')) return haystack.includes('ecogas');
+  if (sup.includes('cooperativa') || con.includes('agua')) return haystack.includes('agua');
+  if (sup.includes('sitsa')) return haystack.includes('sitsa');
+  if (sup.includes('claro') || sup.includes('personal')) return haystack.includes('claro') || haystack.includes('personal');
+  if (sup.includes('supabase')) return haystack.includes('supabase');
+  if (sup.includes('hostinger')) return haystack.includes('hostinger');
+  if (sup.includes('openai')) return haystack.includes('openai') || haystack.includes('chatgpt');
+  if (sup.includes('tusfacturas')) return haystack.includes('tusfacturas');
+  const tokens = sup.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((t) => t.length >= 5);
+  return tokens.some((t) => haystack.includes(t));
+}
+
+function classifyTransactionCategory(
+  tx: TransactionItem,
+  acc: DomAccountDTO | undefined,
+  ventureMatcher: Map<string, string>,
+  expenseMatcher: Map<string, string>
+): string {
+  const descKey = tx.description.trim().toLowerCase();
+  const pairKey = `${tx.counterparty || ''}::${tx.description}`.trim().toLowerCase();
+  const matched = tx.direction === 'income'
+    ? (ventureMatcher.get(pairKey) ?? ventureMatcher.get(descKey))
+    : (expenseMatcher.get(pairKey) ?? expenseMatcher.get(descKey));
+  if (matched) return matched;
+
+  const haystack = normalizeText(`${tx.counterparty || ''} ${tx.description}`);
+  if (tx.direction === 'income') {
+    if (haystack.includes('alquiler') || haystack.includes('inquilino')) return 'Alquileres';
+    if (haystack.includes('rendimiento')) return 'Rendimientos Financieros';
+    if (haystack.includes('recupero') || haystack.includes('reintegro') || haystack.includes('premio')) {
+      return 'Recuperos y Reintegros';
+    }
+    return acc?.name || 'Servicios y Honorarios';
+  }
+
+  if (acc && isUsdAccount(acc)) return 'Egresos en Dólares (USD)';
+  if (haystack.includes('alimentaria')) return 'Familia & Hijos';
+  if (haystack.includes('medico') || haystack.includes('fonoaudiolog') || haystack.includes('farmacia') || haystack.includes('ecofarma')) {
+    return 'Salud';
+  }
+  if (
+    haystack.includes('supermercado') ||
+    haystack.includes('redolfi') ||
+    haystack.includes('almacen') ||
+    haystack.includes('panaderia') ||
+    haystack.includes('panificado') ||
+    haystack.includes('bizcochitos') ||
+    haystack.includes('leche') ||
+    haystack.includes('isis')
+  ) {
+    return 'Alimentación & Hogar';
+  }
+  if (haystack.includes('epec') || haystack.includes('ecogas') || haystack.includes('agua') || haystack.includes('seguridad') || haystack.includes('seguros')) {
+    return 'Servicios';
+  }
+  if (haystack.includes('claro') || haystack.includes('sitsa') || haystack.includes('internet') || haystack.includes('personal')) {
+    return 'Conectividad';
+  }
+  if (
+    haystack.includes('supabase') ||
+    haystack.includes('openai') ||
+    haystack.includes('chatgpt') ||
+    haystack.includes('google') ||
+    haystack.includes('microsoft') ||
+    haystack.includes('hostinger') ||
+    haystack.includes('hbo') ||
+    haystack.includes('emergent') ||
+    haystack.includes('tusfacturas')
+  ) {
+    return 'Software & Infraestructura';
+  }
+  if (isTaxOrPerception(haystack)) return 'Impuestos';
+  if (haystack.includes('nafta') || haystack.includes('shell') || haystack.includes('ramonda') || haystack.includes('amortiguador')) {
+    return 'Vehículo y Combustible';
+  }
+  if (haystack.includes('ajuste') || haystack.includes('arqueo')) return 'Ajustes y Reconciliación Contable';
+  return acc?.code === '5.1.01.02' ? 'Alimentación & Hogar' : 'Varios';
+}
+
 function isTaxOrPerception(label: string): boolean {
   const lower = label.toLowerCase();
   return (
@@ -442,7 +596,8 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     }
   }
 
-  const debtScheduleById = new Map<string, Map<string, number>>();
+  const cardDebtScheduleById = new Map<string, Map<string, number>>();
+  const bankDebtScheduleById = new Map<string, Map<string, number>>();
   for (const d of data.debts) {
     if (d.balance <= 0 || !d.terms) continue;
     const perMonth = new Map<string, number>();
@@ -450,40 +605,100 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       const ym = inst.dueOn.slice(0, 7);
       perMonth.set(ym, (perMonth.get(ym) ?? 0) + inst.paymentCents / 100);
     }
-    debtScheduleById.set(d.id, perMonth);
+    if (isCardDebt(d)) {
+      cardDebtScheduleById.set(d.id, perMonth);
+    } else {
+      bankDebtScheduleById.set(d.id, perMonth);
+    }
   }
+
+  const isCashOrBankExpense = (e: DomExpenseDTO): boolean =>
+    e.defaultPaymentMethod !== 'card' || normalizeText(e.supplierName).includes('afip');
+
+  const cardRecurringOpexForMonth = (targetYm: string): number =>
+    data.expenses
+      .filter((e) => e.status === 'activo' && !isCashOrBankExpense(e))
+      .reduce((s, e) => s + getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, targetYm), 0);
 
   let runningArs = resumen.disponibleArs;
   let runningUsd = resumen.disponibleUsd;
 
-  const arsCols = months.map((ym) => {
+  const arsCols = months.map((ym, idx) => {
+    const isCurrentPartial = idx === 0 && ym === startYm;
+    const monthCashTxs = isCurrentPartial
+      ? data.transactions.filter(
+          (tx) =>
+            tx.occurredOn?.slice(0, 7) === ym &&
+            (tx.paymentMethod === 'Caja Efectivo' || tx.paymentMethod === 'C.A. Naranja')
+        )
+      : [];
+
     const cobros = data.ventures
       .filter((v) => v.status === 'activo')
-      .reduce((s, v) => s + getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym), 0);
+      .reduce((s, v) => {
+        if (isCurrentPartial) {
+          const alreadyCollected = data.transactions.some(
+            (tx) => tx.occurredOn?.slice(0, 7) === ym && matchesVentureTx(v, tx)
+          );
+          if (alreadyCollected) return s;
+        }
+        return s + resolveVentureProjectedAmount(v, ym, data.transactions);
+      }, 0);
+
     const pagosEfectivo = data.expenses
-      .filter((e) => e.status === 'activo' && e.defaultPaymentMethod !== 'card')
-      .reduce((s, e) => s + getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym), 0);
-    const cuotasTarjeta = (data.cashSnapshot?.plans ?? [])
+      .filter((e) => e.status === 'activo' && isCashOrBankExpense(e))
+      .reduce((s, e) => {
+        const projected = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym);
+        if (!isCurrentPartial) return s + projected;
+        const paidInMonth = monthCashTxs
+          .filter((tx) => matchesExpenseTx(e, tx))
+          .reduce((acc, tx) => acc + tx.amount, 0);
+        return s + Math.max(0, projected - paidInMonth);
+      }, 0);
+
+    let cardDebtDue = 0;
+    cardDebtScheduleById.forEach((perMonth) => {
+      cardDebtDue += perMonth.get(ym) ?? 0;
+    });
+
+    let bankDebtDue = 0;
+    bankDebtScheduleById.forEach((perMonth) => {
+      bankDebtDue += perMonth.get(ym) ?? 0;
+    });
+
+    const plannedCards = (data.cashSnapshot?.plans ?? [])
       .filter((p) => p.month === ym)
       .reduce((s, p) => s + (p.planned ?? p.total), 0);
+
+    const cuotasTarjeta =
+      plannedCards > 0
+        ? plannedCards
+        : isCurrentPartial
+        ? 0
+        : idx === 1
+        ? resumen.cardDebt > 0
+          ? resumen.cardDebt
+          : cardDebtDue + cardRecurringOpexForMonth(prevMonthYm(ym))
+        : cardDebtDue + cardRecurringOpexForMonth(prevMonthYm(ym));
+
+    const deudasBancarias = bankDebtDue;
+
     const billsDue = (data.cashSnapshot?.bills ?? [])
       .filter((b) => (b.dueDate ?? b.date).slice(0, 7) === ym)
       .reduce((s, b) => s + pendingBillAmount(b).toAmount(), 0);
-    let debtDue = 0;
-    debtScheduleById.forEach((perMonth) => {
-      debtDue += perMonth.get(ym) ?? 0;
-    });
-    const otrosPagos = billsDue + debtDue;
+    const otrosPagos = billsDue;
     const usdMonth = usdActivityByMonth.get(ym);
-    const compraUsdArs = Math.max(0, usdMonth?.compraArs ?? 0);
-    const reintegroImpuestos = data.transactions
-      .filter((tx) => tx.occurredOn?.slice(0, 7) === ym && tx.direction === 'income')
-      .filter((tx) => {
-        const desc = tx.description.toLowerCase();
-        return (desc.includes('reintegro') || desc.includes('devolucion') || desc.includes('devolución')) && isTaxOrPerception(desc);
-      })
-      .reduce((s, tx) => s + tx.amount, 0);
-    const neto = cobros - pagosEfectivo - cuotasTarjeta - otrosPagos - compraUsdArs + reintegroImpuestos;
+    const compraUsdArs = isCurrentPartial ? 0 : Math.max(0, usdMonth?.compraArs ?? 0);
+    const reintegroImpuestos = isCurrentPartial
+      ? 0
+      : data.transactions
+          .filter((tx) => tx.occurredOn?.slice(0, 7) === ym && tx.direction === 'income')
+          .filter((tx) => {
+            const desc = tx.description.toLowerCase();
+            return (desc.includes('reintegro') || desc.includes('devolucion') || desc.includes('devolución')) && isTaxOrPerception(desc);
+          })
+          .reduce((s, tx) => s + tx.amount, 0);
+    const neto = cobros - pagosEfectivo - cuotasTarjeta - deudasBancarias - otrosPagos - compraUsdArs + reintegroImpuestos;
     const saldoInicial = runningArs;
     const saldoFinal = saldoInicial + neto;
     runningArs = saldoFinal;
@@ -493,6 +708,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       cobros,
       pagosEfectivo,
       cuotasTarjeta,
+      deudasBancarias,
       otrosPagos,
       compraUsdArs,
       reintegroImpuestos,
@@ -513,6 +729,18 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     return { ym, saldoInicial, ingresosUsd, egresosUsd, compraUsd, neto, saldoFinal, rate };
   });
 
+  const bankDebtRows = data.debts
+    .filter((d) => d.balance > 0 && d.terms && !isCardDebt(d))
+    .map((d) => {
+      const perMonth = bankDebtScheduleById.get(d.id);
+      return {
+        id: `bd-${d.id}`,
+        creditor: d.creditor,
+        concept: d.type,
+        values: months.map((ym) => -(perMonth?.get(ym) ?? 0)),
+      };
+    });
+
   const itemizedRows = [
     ...data.ventures
       .filter((v) => v.status === 'activo')
@@ -520,30 +748,63 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
         id: `v-${v.id}`,
         group: 'Cobros previstos',
         label: `${v.clientName} · ${v.projectName}`,
-        values: months.map((ym) => getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym)),
+        values: months.map((ym, idx) => {
+          if (idx === 0 && ym === startYm) {
+            const alreadyCollected = data.transactions.some(
+              (tx) => tx.occurredOn?.slice(0, 7) === ym && matchesVentureTx(v, tx)
+            );
+            if (alreadyCollected) return 0;
+          }
+          return resolveVentureProjectedAmount(v, ym, data.transactions);
+        }),
       })),
     ...data.expenses
-      .filter((e) => e.status === 'activo')
+      .filter((e) => e.status === 'activo' && isCashOrBankExpense(e))
       .map((e) => ({
         id: `e-${e.id}`,
-        group: 'Pagos previstos',
+        group: 'Pagos operativos',
         label: `${e.supplierName} · ${e.concept}`,
-        values: months.map((ym) => -getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym)),
+        values: months.map((ym, idx) => {
+          const projected = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym);
+          if (idx === 0 && ym === startYm) {
+            const paidInMonth = data.transactions
+              .filter(
+                (tx) =>
+                  tx.occurredOn?.slice(0, 7) === ym &&
+                  (tx.paymentMethod === 'Caja Efectivo' || tx.paymentMethod === 'C.A. Naranja') &&
+                  matchesExpenseTx(e, tx)
+              )
+              .reduce((acc, tx) => acc + tx.amount, 0);
+            return -Math.max(0, projected - paidInMonth);
+          }
+          return -projected;
+        }),
       })),
     ...data.debts
-      .filter((d) => d.balance > 0 && d.terms)
+      .filter((d) => d.balance > 0 && d.terms && !isCardDebt(d))
       .map((d) => {
-        const perMonth = debtScheduleById.get(d.id);
+        const perMonth = bankDebtScheduleById.get(d.id);
         return {
           id: `d-${d.id}`,
-          group: 'Cuotas de deudas',
+          group: 'Deudas bancarias',
+          label: `${d.creditor} · ${d.type}`,
+          values: months.map((ym) => -(perMonth?.get(ym) ?? 0)),
+        };
+      }),
+    ...data.debts
+      .filter((d) => d.balance > 0 && d.terms && isCardDebt(d))
+      .map((d) => {
+        const perMonth = cardDebtScheduleById.get(d.id);
+        return {
+          id: `d-${d.id}`,
+          group: 'Cuotas de tarjeta',
           label: `${d.creditor} · ${d.type}`,
           values: months.map((ym) => -(perMonth?.get(ym) ?? 0)),
         };
       }),
   ];
 
-  return { months, arsCols, usdCols, itemizedRows };
+  return { months, arsCols, usdCols, itemizedRows, bankDebtRows };
 }
 
 export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: string, monthsOverride?: string[]) {
@@ -571,6 +832,7 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
     {
       income: number;
       expense: number;
+      expenseUsd: number;
       tax: number;
       incomeCats: Map<string, number>;
       expenseCats: Map<string, number>;
@@ -581,6 +843,7 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
     actualByMonth.set(ym, {
       income: 0,
       expense: 0,
+      expenseUsd: 0,
       tax: 0,
       incomeCats: new Map(),
       expenseCats: new Map(),
@@ -592,20 +855,19 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
     if (!ym || !actualByMonth.has(ym)) continue;
     const bucket = actualByMonth.get(ym)!;
     const acc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
-    const descKey = tx.description.trim().toLowerCase();
-    const pairKey = `${tx.counterparty || ''}::${tx.description}`.trim().toLowerCase();
-    const cat = tx.direction === 'income'
-      ? (ventureCategoryMatcher.get(pairKey) ?? ventureCategoryMatcher.get(descKey) ?? acc?.name ?? tx.operationType ?? 'Otros')
-      : (expenseCategoryMatcher.get(pairKey) ?? expenseCategoryMatcher.get(descKey) ?? acc?.name ?? tx.operationType ?? 'Otros');
+    const cat = classifyTransactionCategory(tx, acc, ventureCategoryMatcher, expenseCategoryMatcher);
 
     if (tx.direction === 'income' && tx.operationType !== 'cobro') {
       bucket.income += tx.amount;
       bucket.incomeCats.set(cat, (bucket.incomeCats.get(cat) ?? 0) + tx.amount);
     } else if (tx.direction === 'expense' && tx.operationType !== 'pago' && tx.operationType !== 'pago_tarjeta') {
-      bucket.expense += tx.amount;
-      bucket.expenseCats.set(cat, (bucket.expenseCats.get(cat) ?? 0) + tx.amount);
+      const isUsd = Boolean(acc && isUsdAccount(acc));
+      const amtArs = isUsd ? tx.amount * rate : tx.amount;
+      if (isUsd) bucket.expenseUsd += tx.amount;
+      bucket.expense += amtArs;
+      bucket.expenseCats.set(cat, (bucket.expenseCats.get(cat) ?? 0) + amtArs);
       if (isTaxOrPerception(cat) || isTaxOrPerception(tx.description)) {
-        bucket.tax += tx.amount;
+        bucket.tax += amtArs;
       }
     }
   }
@@ -622,6 +884,17 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
     }
   >();
 
+  const budgetDebtSchedule: { category: string; perMonth: Map<string, number> }[] = [];
+  for (const d of data.debts) {
+    if (d.balance <= 0 || !d.terms) continue;
+    const perMonth = new Map<string, number>();
+    for (const inst of projectInstallments(d.terms)) {
+      const ym = inst.dueOn.slice(0, 7);
+      perMonth.set(ym, (perMonth.get(ym) ?? 0) + inst.paymentCents / 100);
+    }
+    budgetDebtSchedule.push({ category: `Deuda · ${d.creditor}`, perMonth });
+  }
+
   for (const ym of months) {
     const incomeCats = new Map<string, number>();
     const expenseCats = new Map<string, number>();
@@ -631,7 +904,7 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
 
     for (const v of data.ventures) {
       if (v.status !== 'activo') continue;
-      const amt = getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym);
+      const amt = resolveVentureProjectedAmount(v, ym, data.transactions);
       const cat = v.category || v.projectName || 'Ingresos';
       income += amt;
       incomeCats.set(cat, (incomeCats.get(cat) ?? 0) + amt);
@@ -646,6 +919,13 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
       if (isTaxOrPerception(cat) || isTaxOrPerception(e.concept)) {
         tax += amt;
       }
+    }
+
+    for (const ds of budgetDebtSchedule) {
+      const amt = ds.perMonth.get(ym) ?? 0;
+      if (amt <= 0) continue;
+      expenseArs += amt;
+      expenseCats.set(ds.category, (expenseCats.get(ds.category) ?? 0) + amt);
     }
 
     budgetByMonth.set(ym, {
