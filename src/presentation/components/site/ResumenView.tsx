@@ -196,17 +196,97 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
         onSearchChange={setSearchQuery}
       />
 
-      {/* Top 5 KPIs */}
-      <section aria-label="Indicadores principales" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
-        <div className="site-hero-card p-4">
-          <p className="text-xs font-medium text-[var(--muted)]">Disponible</p>
+      {/* Indicadores principales */}
+      <section aria-label="Indicadores principales" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => onNavigate('diario/caja')}
+          className="site-hero-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+        >
+          <p className="text-xs font-medium text-[var(--muted)]">Efectivo en Caja</p>
           <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--text)] tabular-nums">
-            {formatArs(resumen.disponibleArs)}
+            {formatArs(resumen.cashBalanceArs)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Saldo disponible en efectivo</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('diario/bancos')}
+          className="site-hero-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+        >
+          <p className="text-xs font-medium text-[var(--muted)]">Caja de Ahorro</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--text)] tabular-nums">
+            {formatArs(resumen.bankBalanceArs)}
           </p>
           <p className="mt-1 text-xs text-[var(--muted)] tabular-nums">
-            Caja y banco · {formatUsd(resumen.disponibleUsd)} aparte
+            {formatUsd(resumen.disponibleUsd)} aparte
           </p>
-        </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('diario/tarjetas')}
+          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+        >
+          <p className="text-xs font-medium text-[var(--muted)]">Deuda en Tarjeta</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--red)] tabular-nums">
+            {formatArs(resumen.cardDebt)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)] tabular-nums">
+            {formatUsd(resumen.cardDebtUsd)} en dólares aparte
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('diario/tarjetas')}
+          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+        >
+          <p className="text-xs font-medium text-[var(--muted)]">Disponible en Tarjeta</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--green)] tabular-nums">
+            {formatArs(resumen.cardAvailableCredit)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)] tabular-nums">
+            Límite {formatArs(resumen.cardCreditLimit)}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('diario/ingresos')}
+          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+        >
+          <p className="text-xs font-medium text-[var(--muted)]">Cobrado a la fecha</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--green)] tabular-nums">
+            {formatArs(resumen.ingresosPeriodo)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Ingresos registrados del período</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('diario/egresos')}
+          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+        >
+          <p className="text-xs font-medium text-[var(--muted)]">Pagado a la fecha</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--red)] tabular-nums">
+            {formatArs(resumen.gastosPeriodo)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Egresos en pesos del período</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('bienes-deudas')}
+          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+        >
+          <p className="text-xs font-medium text-[var(--muted)]">Deuda a Largo Plazo</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--warn,#f1c27b)] tabular-nums">
+            {formatArs(resumen.totalDebtBalance)}
+          </p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Préstamos y cuotas futuras</p>
+        </button>
 
         <div className="site-card p-4">
           <p className="text-xs font-medium text-[var(--muted)]">Resultado del período</p>
@@ -217,31 +297,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           >
             {formatArs(resumen.resultadoPeriodo)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Ingresos menos gastos registrados en pesos</p>
-        </div>
-
-        <div className="site-card p-4">
-          <p className="text-xs font-medium text-[var(--muted)]">Ingresos</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--green)] tabular-nums">
-            {formatArs(resumen.ingresosPeriodo)}
-          </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Registrados en el período</p>
-        </div>
-
-        <div className="site-card p-4">
-          <p className="text-xs font-medium text-[var(--muted)]">Gastos</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--red)] tabular-nums">
-            {formatArs(resumen.gastosPeriodo)}
-          </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Egresos registrados del período</p>
-        </div>
-
-        <div className="site-card p-4">
-          <p className="text-xs font-medium text-[var(--muted)]">Cuotas próximas</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--warn,#f1c27b)] tabular-nums">
-            {formatArs(resumen.cuotasProximas)}
-          </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Pasivo registrado (tarjetas y deudas)</p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Cobrado menos pagado en pesos</p>
         </div>
       </section>
 

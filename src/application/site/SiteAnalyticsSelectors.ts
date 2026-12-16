@@ -171,6 +171,8 @@ export function selectResumenData(data: DomesticSiteDataset) {
 
   // Liquidity balances
   let disponibleArs = 0;
+  let cashBalanceArs = 0;
+  let bankBalanceArs = 0;
   let disponibleUsdArs = 0;
   let usdUnitsDelta = 0;
   let hasUsdUnitMemos = false;
@@ -192,7 +194,12 @@ export function selectResumenData(data: DomesticSiteDataset) {
   for (const acc of data.accounts) {
     if (acc.isArchived) continue;
     const bal = balances.get(acc.id) ?? 0;
-    if (acc.code.startsWith('1.1.01.') || acc.code === '1.1.02.01' || acc.code === '1.1.02.02') {
+    if (acc.code.startsWith('1.1.01.')) {
+      cashBalanceArs += bal;
+      disponibleArs += bal;
+      accountLiquidity.push({ name: acc.name, code: acc.code, balanceArs: bal, balanceUsd: 0 });
+    } else if (acc.code === '1.1.02.01' || acc.code === '1.1.02.02') {
+      bankBalanceArs += bal;
       disponibleArs += bal;
       accountLiquidity.push({ name: acc.name, code: acc.code, balanceArs: bal, balanceUsd: 0 });
     } else if (isUsdAccount(acc) && acc.kind !== 'liability' && acc.kind !== 'expense' && acc.kind !== 'income') {
@@ -216,8 +223,12 @@ export function selectResumenData(data: DomesticSiteDataset) {
     }, 0);
   }
 
-  // Period transactions
-  const periodTxs = data.transactions.filter((tx) => isDateInPeriod(tx.occurredOn, data.periodFilter));
+  // Period transactions (ARS only — exclude USD accounts so currencies never mix)
+  const isUsdTx = (tx: TransactionItem): boolean => {
+    const clsAcc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
+    return isUsdAccount(clsAcc) || tx.description.includes('[TARJETA USD');
+  };
+  const periodTxs = data.transactions.filter((tx) => isDateInPeriod(tx.occurredOn, data.periodFilter) && !isUsdTx(tx));
   const incomeTxs = periodTxs.filter(
     (tx) => tx.direction === 'income' && tx.operationType !== 'cobro'
   );
@@ -242,6 +253,19 @@ export function selectResumenData(data: DomesticSiteDataset) {
   const cardDebt = data.accounts
     .filter((a) => a.code === '2.1.01.04')
     .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const cardDebtUsd = data.accounts
+    .filter((a) => a.code === '2.1.01.05')
+    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const cardFutureUnaccrued = data.accounts
+    .filter((a) => a.code === '2.2.01.03')
+    .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
+  const cardCreditLimit = (data.cashSnapshot?.cards ?? [])
+    .filter((c) => c.active !== false)
+    .reduce((s, c) => s + c.creditLimit.toAmount(), 0);
+  const cardAvailableCredit =
+    cardCreditLimit > 0
+      ? Math.max(0, cardCreditLimit - (cardDebt + cardFutureUnaccrued + cardDebtUsd * rate))
+      : 0;
   const cuotasProximas = Math.max(cardUpcoming, cardDebt) + billsUpcoming + totalDebtBalance;
 
   // Monthly evolution (last 3 / up to 6 months with activity)
@@ -349,12 +373,17 @@ export function selectResumenData(data: DomesticSiteDataset) {
 
   return {
     disponibleArs,
+    cashBalanceArs,
+    bankBalanceArs,
     disponibleUsd,
     disponibleUsdArs,
     resultadoPeriodo,
     ingresosPeriodo,
     gastosPeriodo,
     cuotasProximas,
+    cardDebtUsd,
+    cardCreditLimit,
+    cardAvailableCredit,
     patrimonioNeto,
     accountLiquidity,
     monthlyEvolution,
