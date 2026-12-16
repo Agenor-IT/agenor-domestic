@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Eye, Pencil, RefreshCw, Trash2, X } from 'lucide-react';
+import { BookOpen, Eye, Pencil, RefreshCw, Trash2, X } from 'lucide-react';
 import {
   DIARIO_BOOKS,
   DiarioBookId,
@@ -141,10 +141,21 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
       align: 'right',
       render: (r) => {
         const tx = r.transactionId ? txById.get(r.transactionId) : undefined;
+        const entry = r.journalEntryId != null ? entryById.get(r.journalEntryId) : undefined;
         const canMutate = Boolean(r.canMutate && tx);
-        const canView = Boolean(tx || (r.journalEntryId != null && entryById.has(r.journalEntryId)));
+        const canView = Boolean(tx || entry);
         return (
           <div className="inline-flex items-center justify-end gap-1">
+            <button
+              type="button"
+              onClick={() => entry && setInspectEntry(entry)}
+              disabled={!entry}
+              title={entry ? 'Ver asiento contable (partida doble)' : 'Sin asiento contable vinculado'}
+              aria-label="Ver asiento contable"
+              className="rounded-md p-1.5 text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--navy)] disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+            </button>
             <button
               type="button"
               onClick={() => handleViewRow(r)}
