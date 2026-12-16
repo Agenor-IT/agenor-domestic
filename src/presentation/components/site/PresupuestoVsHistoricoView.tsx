@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  DiarioBookId,
   DomesticSiteDataset,
   selectMonthlyComparison,
 } from '../../../application/site/SiteAnalyticsSelectors';
@@ -7,6 +8,7 @@ import { PeriodFilterState, formatMonthLabel, resolveMatrixMonths } from '../../
 import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import { SiteDetailsAccordion, formatArs } from './SitePrimitives';
+import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 interface PresupuestoVsHistoricoViewProps {
   dataset: DomesticSiteDataset;
@@ -14,6 +16,7 @@ interface PresupuestoVsHistoricoViewProps {
   onApplyPeriod: (next: PeriodFilterState) => void;
   onRefresh?: () => void;
   isRefreshing?: boolean;
+  onDrilldown?: (req: SourceDrilldownRequest) => void;
 }
 
 function formatPp(value: number): string {
@@ -30,6 +33,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
   onApplyPeriod,
   onRefresh,
   isRefreshing = false,
+  onDrilldown,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const currentYear = Number(argentinaDate().slice(0, 4));
@@ -43,18 +47,24 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
     const list = [
       {
         label: 'Ingresos',
+        book: 'ingresos' as DiarioBookId,
+        onlyTax: false,
         values: months.map((ym) => (budgetByMonth.get(ym)?.income ?? 0) - (actualByMonth.get(ym)?.income ?? 0)),
         isPp: false,
         colorMode: 'favorableIfNegative' as const,
       },
       {
         label: 'Egresos en pesos',
+        book: 'egresos' as DiarioBookId,
+        onlyTax: false,
         values: months.map((ym) => (budgetByMonth.get(ym)?.expenseArs ?? 0) - (actualByMonth.get(ym)?.expense ?? 0)),
         isPp: false,
         colorMode: 'favorableIfPositive' as const,
       },
       {
         label: 'Egresos totales en pesos',
+        book: 'egresos' as DiarioBookId,
+        onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
           const a = actualByMonth.get(ym);
@@ -65,6 +75,8 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
       },
       {
         label: 'Ahorro neto',
+        book: 'egresos' as DiarioBookId,
+        onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
           const a = actualByMonth.get(ym);
@@ -77,6 +89,8 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
       },
       {
         label: 'Tasa de ahorro',
+        book: 'ingresos' as DiarioBookId,
+        onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
           const a = actualByMonth.get(ym);
@@ -89,6 +103,8 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
       },
       {
         label: 'Impuestos y percepciones (% de egresos)',
+        book: 'egresos' as DiarioBookId,
+        onlyTax: true,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
           const a = actualByMonth.get(ym);
@@ -156,16 +172,48 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                 }`}
               >
                 <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap font-medium text-[var(--text)]">
-                  {row.label}
-                </td>
-                {row.values.map((v, i) => (
-                  <td
-                    key={comparison.months[i]}
-                    className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${deltaColor(v, row.colorMode)}`}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDrilldown?.({
+                        title: `Comparativo · ${row.label}`,
+                        book: row.book,
+                        onlyTax: row.onlyTax,
+                        sourceTab: 'presupuesto',
+                        sourceTabLabel: 'Ver Presupuesto',
+                      })
+                    }
+                    className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                   >
-                    {Math.abs(v) < 0.005 ? '—' : row.isPp ? formatPp(v) : formatArs(v, true)}
-                  </td>
-                ))}
+                    {row.label}
+                  </button>
+                </td>
+                {row.values.map((v, i) => {
+                  const ym = comparison.months[i];
+                  return (
+                    <td
+                      key={ym}
+                      className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${deltaColor(v, row.colorMode)}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onDrilldown?.({
+                            title: `${row.label} · ${formatMonthLabel(ym, 'long')}`,
+                            book: row.book,
+                            month: ym,
+                            onlyTax: row.onlyTax,
+                            sourceTab: 'presupuesto',
+                            sourceTabLabel: 'Ver Presupuesto',
+                          })
+                        }
+                        className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                      >
+                        {Math.abs(v) < 0.005 ? '—' : row.isPp ? formatPp(v) : formatArs(v, true)}
+                      </button>
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -191,7 +239,21 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
               {incomeCats.map((cat) => (
                 <tr key={cat} className="border-b border-[var(--line)] last:border-b-0">
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
-                    {cat}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDrilldown?.({
+                          title: `Ingresos · ${cat}`,
+                          book: 'ingresos',
+                          category: cat,
+                          sourceTab: 'presupuesto',
+                          sourceTabLabel: 'Ver Presupuesto',
+                        })
+                      }
+                      className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                    >
+                      {cat}
+                    </button>
                   </td>
                   {comparison.months.map((ym) => {
                     const diff =
@@ -199,7 +261,23 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                       (comparison.actualByMonth.get(ym)?.incomeCats.get(cat) ?? 0);
                     return (
                       <td key={ym} className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${deltaColor(diff, 'favorableIfNegative')}`}>
-                        {Math.abs(diff) < 0.005 ? '—' : formatArs(diff, true)}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: `Ingresos · ${cat}`,
+                              subtitle: formatMonthLabel(ym, 'long'),
+                              book: 'ingresos',
+                              month: ym,
+                              category: cat,
+                              sourceTab: 'presupuesto',
+                              sourceTabLabel: 'Ver Presupuesto',
+                            })
+                          }
+                          className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                        >
+                          {Math.abs(diff) < 0.005 ? '—' : formatArs(diff, true)}
+                        </button>
                       </td>
                     );
                   })}
@@ -226,10 +304,33 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
               </tr>
             </thead>
             <tbody>
-              {expenseCats.map((cat) => (
+              {expenseCats.map((cat) => {
+                const isDebt = cat.startsWith('Deuda · ');
+                const isUsd = cat === 'Egresos en Dólares (USD)';
+                const book: DiarioBookId = isDebt ? 'deudas' : isUsd ? 'egresos-usd' : 'egresos';
+                const search = isDebt ? cat.replace('Deuda · ', '') : undefined;
+                const category = isDebt || isUsd ? undefined : cat;
+                const sourceTab = isDebt ? 'deudas' : 'presupuesto';
+                const sourceTabLabel = isDebt ? 'Ir a Deudas' : 'Ver Presupuesto';
+                return (
                 <tr key={cat} className="border-b border-[var(--line)] last:border-b-0">
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
-                    {cat}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDrilldown?.({
+                          title: `Egresos · ${cat}`,
+                          book,
+                          category,
+                          search,
+                          sourceTab,
+                          sourceTabLabel,
+                        })
+                      }
+                      className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                    >
+                      {cat}
+                    </button>
                   </td>
                   {comparison.months.map((ym) => {
                     const diff =
@@ -237,12 +338,30 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                       (comparison.actualByMonth.get(ym)?.expenseCats.get(cat) ?? 0);
                     return (
                       <td key={ym} className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${deltaColor(diff, 'favorableIfPositive')}`}>
-                        {Math.abs(diff) < 0.005 ? '—' : formatArs(diff, true)}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: `Egresos · ${cat}`,
+                              subtitle: formatMonthLabel(ym, 'long'),
+                              book,
+                              month: ym,
+                              category,
+                              search,
+                              sourceTab,
+                              sourceTabLabel,
+                            })
+                          }
+                          className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                        >
+                          {Math.abs(diff) < 0.005 ? '—' : formatArs(diff, true)}
+                        </button>
                       </td>
                     );
                   })}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  DiarioBookId,
   DomesticSiteDataset,
   selectMonthlyComparison,
 } from '../../../application/site/SiteAnalyticsSelectors';
@@ -8,6 +9,7 @@ import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import { FormattedNumberInput } from '../FormattedNumberInput';
 import { SiteDetailsAccordion, formatArs, formatPercent, formatUsd } from './SitePrimitives';
+import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 interface PresupuestoViewProps {
   dataset: DomesticSiteDataset;
@@ -17,6 +19,7 @@ interface PresupuestoViewProps {
   onSaveUsdRate?: (rate: number) => Promise<void>;
   onRefresh?: () => void;
   isRefreshing?: boolean;
+  onDrilldown?: (req: SourceDrilldownRequest) => void;
 }
 
 export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
@@ -27,6 +30,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
   onSaveUsdRate,
   onRefresh,
   isRefreshing = false,
+  onDrilldown,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingRate, setEditingRate] = useState(false);
@@ -42,12 +46,16 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
     const rows = [
       {
         label: 'Ingresos',
+        book: 'ingresos' as DiarioBookId,
+        onlyTax: false,
         values: months.map((ym) => formatArs(budgetByMonth.get(ym)?.income ?? 0)),
         valueTones: months.map(() => 'text-[var(--green)]'),
         isTotal: false,
       },
       {
         label: 'Egresos',
+        book: 'egresos' as DiarioBookId,
+        onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
           return formatArs((b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate);
@@ -57,6 +65,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
       },
       {
         label: 'Ahorro neto',
+        book: 'egresos' as DiarioBookId,
+        onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
           const totalOut = (b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate;
@@ -73,6 +83,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
       },
       {
         label: 'Tasa de ahorro',
+        book: 'ingresos' as DiarioBookId,
+        onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
           if (!b || b.income <= 0) return formatPercent(0);
@@ -84,6 +96,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
       },
       {
         label: 'Impuestos y percepciones (% de egresos)',
+        book: 'egresos' as DiarioBookId,
+        onlyTax: true,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
           const totalOut = (b?.expenseArs ?? 0) + (b?.expenseUsd ?? 0) * rate;
@@ -218,16 +232,50 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                 }`}
               >
                 <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap font-medium text-[var(--text)]">
-                  {row.label}
-                </td>
-                {row.values.map((val, i) => (
-                  <td
-                    key={comparison.months[i]}
-                    className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${row.valueTones[i]}`}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDrilldown?.({
+                        title: `Presupuesto · ${row.label}`,
+                        book: row.book,
+                        onlyTax: row.onlyTax,
+                        sourceTab: 'presupuesto-editor',
+                        sourceTabLabel: 'Editar presupuesto',
+                      })
+                    }
+                    title={`Ver origen de ${row.label}`}
+                    className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                   >
-                    {val}
-                  </td>
-                ))}
+                    {row.label}
+                  </button>
+                </td>
+                {row.values.map((val, i) => {
+                  const ym = comparison.months[i];
+                  return (
+                    <td
+                      key={ym}
+                      className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${row.valueTones[i]}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onDrilldown?.({
+                            title: `${row.label} · ${formatMonthLabel(ym, 'long')}`,
+                            book: row.book,
+                            month: ym,
+                            onlyTax: row.onlyTax,
+                            sourceTab: 'presupuesto-editor',
+                            sourceTabLabel: 'Editar presupuesto',
+                          })
+                        }
+                        title={`Ver movimientos de ${row.label} en ${formatMonthLabel(ym, 'long')}`}
+                        className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                      >
+                        {val}
+                      </button>
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -253,13 +301,44 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
               {usdDetailRows.map((row) => (
                 <tr key={row.label} className="border-b border-[var(--line)] last:border-b-0">
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
-                    {row.label}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDrilldown?.({
+                          title: row.label,
+                          book: 'egresos-usd',
+                          sourceTab: 'presupuesto-editor',
+                          sourceTabLabel: 'Editar presupuesto',
+                        })
+                      }
+                      className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                    >
+                      {row.label}
+                    </button>
                   </td>
-                  {row.values.map((val, i) => (
-                    <td key={comparison.months[i]} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--muted)]">
-                      {val}
-                    </td>
-                  ))}
+                  {row.values.map((val, i) => {
+                    const ym = comparison.months[i];
+                    return (
+                      <td key={ym} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--muted)]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: row.label,
+                              subtitle: formatMonthLabel(ym, 'long'),
+                              book: 'egresos-usd',
+                              month: ym,
+                              sourceTab: 'presupuesto-editor',
+                              sourceTabLabel: 'Editar presupuesto',
+                            })
+                          }
+                          className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                        >
+                          {val}
+                        </button>
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -286,11 +365,41 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
               {incomeCats.map((cat) => (
                 <tr key={cat} className="border-b border-[var(--line)] last:border-b-0">
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
-                    {cat}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDrilldown?.({
+                          title: `Presupuesto · ${cat}`,
+                          book: 'ingresos',
+                          category: cat,
+                          sourceTab: 'presupuesto-editor',
+                          sourceTabLabel: 'Editar presupuesto',
+                        })
+                      }
+                      className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                    >
+                      {cat}
+                    </button>
                   </td>
                   {comparison.months.map((ym) => (
                     <td key={ym} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--green)]">
-                      {formatArs(comparison.budgetByMonth.get(ym)?.incomeCats.get(cat) ?? 0)}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onDrilldown?.({
+                            title: `Ingresos · ${cat}`,
+                            subtitle: formatMonthLabel(ym, 'long'),
+                            book: 'ingresos',
+                            month: ym,
+                            category: cat,
+                            sourceTab: 'presupuesto-editor',
+                            sourceTabLabel: 'Editar presupuesto',
+                          })
+                        }
+                        className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                      >
+                        {formatArs(comparison.budgetByMonth.get(ym)?.incomeCats.get(cat) ?? 0)}
+                      </button>
                     </td>
                   ))}
                 </tr>
@@ -317,18 +426,59 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {expenseCats.map((cat) => (
+                {expenseCats.map((cat) => {
+                  const isDebt = cat.startsWith('Deuda · ');
+                  const isUsd = cat === 'Egresos en Dólares (USD)';
+                  const book: DiarioBookId = isDebt ? 'deudas' : isUsd ? 'egresos-usd' : 'egresos';
+                  const search = isDebt ? cat.replace('Deuda · ', '') : undefined;
+                  const category = isDebt || isUsd ? undefined : cat;
+                  const sourceTab = isDebt ? 'deudas' : 'presupuesto-editor';
+                  const sourceTabLabel = isDebt ? 'Ir a Deudas' : 'Editar presupuesto';
+                  return (
                   <tr key={cat} className="border-b border-[var(--line)] last:border-b-0">
                     <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
-                      {cat}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onDrilldown?.({
+                            title: `Presupuesto · ${cat}`,
+                            book,
+                            category,
+                            search,
+                            sourceTab,
+                            sourceTabLabel,
+                          })
+                        }
+                        className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                      >
+                        {cat}
+                      </button>
                     </td>
                     {comparison.months.map((ym) => (
                       <td key={ym} className="px-3.5 py-2 text-right tabular-nums whitespace-nowrap text-[var(--red)]">
-                        {formatArs(comparison.budgetByMonth.get(ym)?.expenseCats.get(cat) ?? 0)}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: `Egresos · ${cat}`,
+                              subtitle: formatMonthLabel(ym, 'long'),
+                              book,
+                              month: ym,
+                              category,
+                              search,
+                              sourceTab,
+                              sourceTabLabel,
+                            })
+                          }
+                          className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                        >
+                          {formatArs(comparison.budgetByMonth.get(ym)?.expenseCats.get(cat) ?? 0)}
+                        </button>
                       </td>
                     ))}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

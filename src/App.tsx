@@ -12,6 +12,7 @@ import type { TransactionItem } from './presentation/components/TransactionsPane
 import { QuickTransferModal, QuickTransferData } from './presentation/components/QuickTransferModal';
 import { QuickUsdModal, QuickUsdData } from './presentation/components/QuickUsdModal';
 import type { CardCashPlan } from './domain/cashflow/MonthlyCashPlan';
+import { SourceDrilldownDrawer, type SourceDrilldownRequest } from './presentation/components/site/SourceDrilldownDrawer';
 
 // Lazy-loaded views and heavy modals
 const ResumenView = React.lazy(() => import('./presentation/components/site/ResumenView').then(m => ({ default: m.ResumenView })));
@@ -62,16 +63,24 @@ export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<string>('resumen');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterState>(() => createDefaultPeriodFilter());
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [drilldownReq, setDrilldownReq] = useState<SourceDrilldownRequest | null>(null);
+  const [diarioPresetFilter, setDiarioPresetFilter] = useState<{
+    book: DiarioBookId;
+    category?: string;
+    search?: string;
+    onlyTax?: boolean;
+  } | null>(null);
 
   const handleTabChange = (tab: string) => {
+    let nextTab = tab;
     if (tab === 'resumen' || tab === 'dashboard' || tab === 'home') {
-      setCurrentTab('resumen');
+      nextTab = 'resumen';
     } else if (tab === 'transacciones' || tab === 'billetera') {
-      setCurrentTab('diario/egresos');
+      nextTab = 'diario/egresos';
     } else if (tab === 'planificador' || tab === 'tarjetas' || tab === 'atrasos' || tab === 'vencimientos') {
-      setCurrentTab('planificador');
+      nextTab = 'planificador';
     } else if (tab === 'presupuesto-editor' || tab === 'egresos' || tab === 'fuentes_ingresos') {
-      setCurrentTab('presupuesto-editor');
+      nextTab = 'presupuesto-editor';
     } else if (
       tab === 'bienes-deudas' ||
       tab === 'patrimonio' ||
@@ -79,12 +88,33 @@ export const App: React.FC = () => {
       tab === 'bienes_cambio' ||
       tab === 'productos_consumo'
     ) {
-      setCurrentTab('bienes');
+      nextTab = 'bienes';
     } else if (tab === 'acreedores') {
-      setCurrentTab('deudas');
-    } else {
-      setCurrentTab(tab);
+      nextTab = 'deudas';
     }
+    if (diarioPresetFilter && nextTab !== `diario/${diarioPresetFilter.book}`) {
+      setDiarioPresetFilter(null);
+    }
+    setCurrentTab(nextTab);
+    window.scrollTo(0, 0);
+  };
+
+  const handleOpenInFullDiario = (req: SourceDrilldownRequest) => {
+    setDrilldownReq(null);
+    if (req.month) {
+      setPeriodFilter((prev) => ({ ...prev, mode: 'mes', mesFiltro: req.month! }));
+    }
+    setDiarioPresetFilter(
+      req.category || req.search || req.onlyTax
+        ? {
+            book: req.book,
+            category: req.category,
+            search: req.search,
+            onlyTax: req.onlyTax,
+          }
+        : null
+    );
+    setCurrentTab(`diario/${req.book}`);
     window.scrollTo(0, 0);
   };
   const voice = useDomesticVoice({
@@ -795,6 +825,7 @@ export const App: React.FC = () => {
               onOpenTransfer={() => setIsTransferModalOpen(true)}
               onOpenUsdExchange={() => setIsUsdModalOpen(true)}
               onRefresh={invalidateAllDomesticQueries}
+              onDrilldown={setDrilldownReq}
               isRefreshing={
                 journalQuery.isFetching ||
                 accountsLoading ||
@@ -812,6 +843,7 @@ export const App: React.FC = () => {
               onApplyPeriod={setPeriodFilter}
               onOpenCardsPlanner={() => handleTabChange('planificador')}
               onRefresh={invalidateAllDomesticQueries}
+              onDrilldown={setDrilldownReq}
               isRefreshing={
                 journalQuery.isFetching ||
                 accountsLoading ||
@@ -826,6 +858,7 @@ export const App: React.FC = () => {
               periodFilter={periodFilter}
               onApplyPeriod={setPeriodFilter}
               onRefresh={invalidateAllDomesticQueries}
+              onDrilldown={setDrilldownReq}
               isRefreshing={journalQuery.isFetching || accountsLoading}
             />
           )}
@@ -837,6 +870,7 @@ export const App: React.FC = () => {
               onOpenBudgetEditor={() => handleTabChange('presupuesto-editor')}
               onSaveUsdRate={saveUsdExchangeRate}
               onRefresh={invalidateAllDomesticQueries}
+              onDrilldown={setDrilldownReq}
               isRefreshing={
                 journalQuery.isFetching ||
                 accountsLoading ||
@@ -852,6 +886,7 @@ export const App: React.FC = () => {
               periodFilter={periodFilter}
               onApplyPeriod={setPeriodFilter}
               onRefresh={invalidateAllDomesticQueries}
+              onDrilldown={setDrilldownReq}
               isRefreshing={
                 journalQuery.isFetching ||
                 accountsLoading ||
@@ -875,6 +910,7 @@ export const App: React.FC = () => {
               accountingRepo={accountingRepo}
               onDataChanged={invalidateAllDomesticQueries}
               sectionMode={currentTab === 'deudas' ? 'deudas' : 'bienes'}
+              onDrilldown={setDrilldownReq}
               isRefreshing={debtsQuery.isFetching || fixedAssetsQuery.isFetching || accountsLoading}
             />
           )}
@@ -891,6 +927,7 @@ export const App: React.FC = () => {
               }
               usdExchangeRate={usdExchangeRate}
               onDataChanged={invalidateAllDomesticQueries}
+              onDrilldown={setDrilldownReq}
               isRefreshing={cardsQuery.isFetching || accountsLoading}
             />
           )}
@@ -909,6 +946,17 @@ export const App: React.FC = () => {
               onDeleteTransaction={handleDeleteTransaction}
               onRefresh={invalidateAllDomesticQueries}
               isRefreshing={journalQuery.isFetching || accountsLoading}
+              presetFilter={
+                diarioPresetFilter &&
+                diarioPresetFilter.book === (currentTab.replace('diario/', '') as DiarioBookId)
+                  ? {
+                      category: diarioPresetFilter.category,
+                      search: diarioPresetFilter.search,
+                      onlyTax: diarioPresetFilter.onlyTax,
+                    }
+                  : null
+              }
+              onClearPresetFilter={() => setDiarioPresetFilter(null)}
             />
           )}
 
@@ -930,6 +978,7 @@ export const App: React.FC = () => {
                 onTransactions={() => handleTabChange('diario/tarjetas')}
                 onQuickPayCard={handleQuickPayCard}
                 onSnapshotChange={invalidateAllDomesticQueries}
+                onDrilldown={setDrilldownReq}
               />
               <OverduesPanel transactions={transactions} />
             </div>
@@ -1013,6 +1062,17 @@ export const App: React.FC = () => {
         )}
       </Suspense>
       <DomesticConfirmation />
+      <SourceDrilldownDrawer
+        request={drilldownReq}
+        dataset={siteDataset}
+        onClose={() => setDrilldownReq(null)}
+        onOpenInDiario={handleOpenInFullDiario}
+        onNavigateTab={(tab) => {
+          setDrilldownReq(null);
+          handleTabChange(tab);
+        }}
+        onViewTransaction={handleOpenViewTransactionModal}
+      />
       <input ref={receiptInput} type="file" accept="image/*" capture="environment" className="hidden" aria-label="Foto de ticket o factura"
         onChange={event => {
           const file = event.target.files?.[0];

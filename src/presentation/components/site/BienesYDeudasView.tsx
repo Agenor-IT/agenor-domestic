@@ -19,6 +19,7 @@ import { Creditor } from '../../../../acreedores/domain/creditor';
 import { confirmDomesticAction } from '../DomesticConfirmation';
 import { FormattedNumberInput } from '../FormattedNumberInput';
 import { SiteColumn, SiteSortableTable, formatArs } from './SitePrimitives';
+import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 interface BienesYDeudasViewProps {
   personaPadreId: number;
@@ -34,6 +35,7 @@ interface BienesYDeudasViewProps {
   onDataChanged: () => void;
   sectionMode?: 'all' | 'bienes' | 'deudas';
   isRefreshing?: boolean;
+  onDrilldown?: (req: SourceDrilldownRequest) => void;
 }
 
 const ASSET_TYPE_LABELS: Record<FixedAssetCategory, string> = {
@@ -68,6 +70,7 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
   onDataChanged,
   sectionMode = 'all',
   isRefreshing = false,
+  onDrilldown,
 }) => {
   const [assetFilter, setAssetFilter] = useState<'todos' | 'inmuebles' | 'vehiculos' | 'otros'>('todos');
   const [bannerError, setBannerError] = useState<string | null>(null);
@@ -396,7 +399,26 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
   }, [viewingDebt]);
 
   const assetColumns: SiteColumn<DomFixedAssetDTO>[] = [
-    { key: 'name', label: 'Bien', sortValue: (r) => r.name, render: (r) => r.name },
+    {
+      key: 'name',
+      label: 'Bien',
+      sortValue: (r) => r.name,
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() =>
+            onDrilldown?.({
+              title: `Bien · ${r.name}`,
+              book: 'egresos',
+              search: r.name,
+            })
+          }
+          className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+        >
+          {r.name}
+        </button>
+      ),
+    },
     {
       key: 'category',
       label: 'Tipo',
@@ -450,7 +472,26 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
   ];
 
   const debtColumns: SiteColumn<Debt>[] = [
-    { key: 'creditor', label: 'Acreedor', sortValue: (r) => r.creditor, render: (r) => r.creditor },
+    {
+      key: 'creditor',
+      label: 'Acreedor',
+      sortValue: (r) => r.creditor,
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() =>
+            onDrilldown?.({
+              title: `Deuda · ${r.creditor}`,
+              book: 'deudas',
+              search: r.creditor,
+            })
+          }
+          className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+        >
+          {r.creditor}
+        </button>
+      ),
+    },
     { key: 'type', label: 'Concepto', sortValue: (r) => r.type, render: (r) => r.type },
     {
       key: 'months',

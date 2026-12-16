@@ -4,6 +4,7 @@ import { supabase } from '../../../infrastructure/supabaseClient';
 import type { DomCardDTO } from '../../../application/site/SiteAnalyticsSelectors';
 import { confirmDomesticAction } from '../DomesticConfirmation';
 import { SiteColumn, SiteSortableTable, formatArs, formatUsd } from './SitePrimitives';
+import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 interface CreditosViewProps {
   personaPadreId: number;
@@ -14,6 +15,7 @@ interface CreditosViewProps {
   usdExchangeRate: number;
   onDataChanged: () => void;
   isRefreshing?: boolean;
+  onDrilldown?: (req: SourceDrilldownRequest) => void;
 }
 
 export const CreditosView: React.FC<CreditosViewProps> = ({
@@ -25,6 +27,7 @@ export const CreditosView: React.FC<CreditosViewProps> = ({
   usdExchangeRate,
   onDataChanged,
   isRefreshing = false,
+  onDrilldown,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<DomCardDTO | null>(null);
@@ -150,10 +153,21 @@ export const CreditosView: React.FC<CreditosViewProps> = ({
       label: 'Tarjeta / Línea de Crédito',
       sortValue: (c) => c.name,
       render: (c) => (
-        <span className="inline-flex items-center gap-2 font-medium text-[var(--text)]">
-          <CreditCard className="h-4 w-4 text-[var(--navy)]" />
+        <button
+          type="button"
+          onClick={() =>
+            onDrilldown?.({
+              title: `Tarjeta · ${c.name}`,
+              book: 'tarjetas',
+              sourceTab: 'planificador',
+              sourceTabLabel: 'Ir a Planificador',
+            })
+          }
+          className="inline-flex items-center gap-2 text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+        >
+          <CreditCard className="h-4 w-4 text-[var(--navy)] shrink-0" />
           {c.name}
-        </span>
+        </button>
       ),
     },
     {

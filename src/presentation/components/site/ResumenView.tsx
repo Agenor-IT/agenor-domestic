@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  DiarioBookId,
   DomesticSiteDataset,
   selectFlowProjection,
   selectResumenData,
@@ -19,6 +20,7 @@ import {
   formatArs,
   formatUsd,
 } from './SitePrimitives';
+import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 interface ResumenViewProps {
   dataset: DomesticSiteDataset;
@@ -30,6 +32,7 @@ interface ResumenViewProps {
   onOpenUsdExchange?: () => void;
   onRefresh?: () => void;
   isRefreshing?: boolean;
+  onDrilldown?: (req: SourceDrilldownRequest) => void;
 }
 
 export const ResumenView: React.FC<ResumenViewProps> = ({
@@ -42,6 +45,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   onOpenUsdExchange,
   onRefresh,
   isRefreshing = false,
+  onDrilldown,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const currentYm = argentinaDate().slice(0, 7);
@@ -86,7 +90,28 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   }, [resumen.creditorRows, q]);
 
   const creditorCols: SiteColumn<(typeof resumen.creditorRows)[number]>[] = [
-    { key: 'name', label: 'Acreedor', sortValue: (r) => r.name, render: (r) => r.name },
+    {
+      key: 'name',
+      label: 'Acreedor',
+      sortValue: (r) => r.name,
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() =>
+            onDrilldown?.({
+              title: `Acreedor · ${r.name}`,
+              book: 'deudas',
+              search: r.name,
+              sourceTab: 'deudas',
+              sourceTabLabel: 'Ir a Deudas',
+            })
+          }
+          className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+        >
+          {r.name}
+        </button>
+      ),
+    },
     {
       key: 'balanceArs',
       label: 'Saldo ARS',
@@ -105,7 +130,26 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   ];
 
   const providerCols: SiteColumn<(typeof filteredProviders)[number]>[] = [
-    { key: 'name', label: 'Proveedor / identificación', sortValue: (r) => r.name, render: (r) => r.name },
+    {
+      key: 'name',
+      label: 'Proveedor / identificación',
+      sortValue: (r) => r.name,
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() =>
+            onDrilldown?.({
+              title: `Proveedor · ${r.name}`,
+              book: 'egresos',
+              search: r.name === 'Por identificar' ? undefined : r.name,
+            })
+          }
+          className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+        >
+          {r.name}
+        </button>
+      ),
+    },
     {
       key: 'movements',
       label: 'Movimientos',
@@ -435,7 +479,19 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
                 {filteredTopIncomes.map((item) => (
                   <li key={item.name} className="space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="truncate text-[var(--text)]">{item.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onDrilldown?.({
+                            title: `Ingresos · ${item.name}`,
+                            book: 'ingresos',
+                            search: item.name,
+                          })
+                        }
+                        className="truncate text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                      >
+                        {item.name}
+                      </button>
                       <span className="font-medium tabular-nums text-[var(--green)]">{formatArs(item.amount)}</span>
                     </div>
                     <meter value={item.percent} min={0} max={100} className="h-1.5 w-full accent-[var(--green)]" />
@@ -454,7 +510,19 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
                 {filteredTopExpenses.map((item) => (
                   <li key={item.name} className="space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="truncate text-[var(--text)]">{item.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onDrilldown?.({
+                            title: `Egresos · ${item.name}`,
+                            book: 'egresos',
+                            search: item.name,
+                          })
+                        }
+                        className="truncate text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                      >
+                        {item.name}
+                      </button>
                       <span className="font-medium tabular-nums text-[var(--red)]">{formatArs(item.amount)}</span>
                     </div>
                     <meter value={item.percent} min={0} max={100} className="h-1.5 w-full accent-[var(--red)]" />
@@ -491,14 +559,32 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-[var(--muted)]">Dinero disponible por cuenta</p>
             <ul className="divide-y divide-[var(--line)] text-xs tabular-nums">
-              {filteredLiquidity.map((acc) => (
+              {filteredLiquidity.map((acc) => {
+                const book: DiarioBookId = acc.code.startsWith('1.1.01.')
+                  ? 'caja'
+                  : acc.code === '1.1.02.03'
+                  ? 'bancos-usd'
+                  : 'bancos';
+                return (
                 <li key={acc.code} className="flex items-center justify-between py-1.5">
-                  <span className="text-[var(--text)]">{acc.name}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDrilldown?.({
+                        title: `Cuenta · ${acc.name}`,
+                        book,
+                      })
+                    }
+                    className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                  >
+                    {acc.name}
+                  </button>
                   <span className="font-medium text-[var(--text)]">
                     {acc.balanceUsd !== 0 ? formatUsd(acc.balanceUsd) : formatArs(acc.balanceArs)}
                   </span>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </div>
         </div>
@@ -548,7 +634,20 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             rows={resumen.vehicles}
             columns={[
               { key: 'date', label: 'Fecha', sortValue: (r) => r.acquisitionDate, render: (r) => formatDateShort(r.acquisitionDate) },
-              { key: 'name', label: 'Concepto', sortValue: (r) => r.name, render: (r) => r.name },
+              {
+                key: 'name',
+                label: 'Concepto',
+                sortValue: (r) => r.name,
+                render: (r) => (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('bienes')}
+                    className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                  >
+                    {r.name}
+                  </button>
+                ),
+              },
               { key: 'category', label: 'Tipo', sortValue: (r) => r.category, render: (r) => r.category },
               {
                 key: 'value',
@@ -568,7 +667,20 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             rows={resumen.realEstate}
             columns={[
               { key: 'date', label: 'Fecha', sortValue: (r) => r.acquisitionDate, render: (r) => formatDateShort(r.acquisitionDate) },
-              { key: 'name', label: 'Concepto', sortValue: (r) => r.name, render: (r) => r.name },
+              {
+                key: 'name',
+                label: 'Concepto',
+                sortValue: (r) => r.name,
+                render: (r) => (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('bienes')}
+                    className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                  >
+                    {r.name}
+                  </button>
+                ),
+              },
               { key: 'category', label: 'Tipo', sortValue: (r) => r.category, render: (r) => r.category },
               {
                 key: 'value',

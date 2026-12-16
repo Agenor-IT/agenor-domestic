@@ -72,6 +72,7 @@ export interface LedgerRow {
   date: string;
   concept: string;
   account: string;
+  category?: string;
   debit: number;
   credit: number;
   balance: number;
@@ -287,7 +288,7 @@ function classifyTransactionCategory(
   return acc?.code === '5.1.01.02' ? 'Alimentación & Hogar' : 'Varios';
 }
 
-function isTaxOrPerception(label: string): boolean {
+export function isTaxOrPerception(label: string): boolean {
   const lower = label.toLowerCase();
   return (
     lower.includes('impuesto') ||
@@ -884,11 +885,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   };
 }
 
-export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: string, monthsOverride?: string[]) {
-  const months = monthsOverride && monthsOverride.length > 0 ? monthsOverride : generateMonthSequence(startYm, 12);
-  const accountById = new Map(data.accounts.map((a) => [a.id, a]));
-  const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
-
+function buildCategoryMatchers(data: DomesticSiteDataset) {
   const expenseCategoryMatcher = new Map<string, string>();
   for (const e of data.expenses) {
     if (e.category) {
@@ -903,6 +900,14 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
       ventureCategoryMatcher.set(`${v.clientName}::${v.projectName}`.trim().toLowerCase(), v.category);
     }
   }
+  return { expenseCategoryMatcher, ventureCategoryMatcher };
+}
+
+export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: string, monthsOverride?: string[]) {
+  const months = monthsOverride && monthsOverride.length > 0 ? monthsOverride : generateMonthSequence(startYm, 12);
+  const accountById = new Map(data.accounts.map((a) => [a.id, a]));
+  const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
+  const { expenseCategoryMatcher, ventureCategoryMatcher } = buildCategoryMatchers(data);
 
   const actualByMonth = new Map<
     string,
@@ -1040,6 +1045,7 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
   const accountById = new Map(data.accounts.map((a) => [a.id, a]));
   const isCreditNormal = CREDIT_NORMAL_BOOKS.has(book);
   const periodRange = resolvePeriodRange(data.periodFilter);
+  const { expenseCategoryMatcher, ventureCategoryMatcher } = buildCategoryMatchers(data);
 
   const matchesBook = (acc?: DomAccountDTO): boolean => {
     if (!acc) return false;
@@ -1101,11 +1107,30 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
           openingBalance += isCreditNormal ? lineCredit - lineDebit : lineDebit - lineCredit;
           continue;
         }
+        const syntheticTx: TransactionItem = linkedTx ?? {
+          id: '',
+          description: line.memo || entry.description,
+          amount: lineDebit || lineCredit,
+          direction: acc?.kind === 'income' ? 'income' : 'expense',
+          paymentMethod: '',
+          occurredOn: entry.entryDate,
+          counterparty: '',
+        };
+        const clsAcc = linkedTx?.classificationAccountId
+          ? accountById.get(linkedTx.classificationAccountId) ?? acc
+          : acc;
+        const category = classifyTransactionCategory(
+          syntheticTx,
+          clsAcc,
+          ventureCategoryMatcher,
+          expenseCategoryMatcher
+        );
         rawRows.push({
           id: `${entry.id}-${line.id}`,
           date: entry.entryDate,
           concept: line.memo || entry.description,
           account: acc ? `${acc.code} · ${acc.name}` : `Cuenta #${line.accountId}`,
+          category,
           debit: lineDebit,
           credit: lineCredit,
           transactionId: linkedTx?.id,
@@ -1149,11 +1174,18 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
     const credit = tx.direction === 'expense' ? tx.amount : 0;
     running += debit - credit;
     const acc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
+    const category = classifyTransactionCategory(
+      tx,
+      acc,
+      ventureCategoryMatcher,
+      expenseCategoryMatcher
+    );
     return {
       id: tx.id,
       date: tx.occurredOn || '',
       concept: tx.description,
       account: acc?.name || tx.counterparty || tx.paymentMethod,
+      category,
       debit,
       credit,
       balance: running,

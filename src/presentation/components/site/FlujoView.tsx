@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  DiarioBookId,
   DomesticSiteDataset,
   selectFlowProjection,
 } from '../../../application/site/SiteAnalyticsSelectors';
@@ -8,6 +9,7 @@ import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import { SiteDetailsAccordion, formatArs, formatUsd } from './SitePrimitives';
 import { FlujoProyectadoPanel } from './FlujoProyectadoPanel';
+import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 type FlowDetailKey = 'cobros' | 'pagosEfectivo' | 'cuotasTarjeta' | 'deudasBancarias' | 'otrosPagos';
 
@@ -18,6 +20,7 @@ interface FlujoViewProps {
   onOpenCardsPlanner: () => void;
   onRefresh?: () => void;
   isRefreshing?: boolean;
+  onDrilldown?: (req: SourceDrilldownRequest) => void;
 }
 
 export const FlujoView: React.FC<FlujoViewProps> = ({
@@ -27,6 +30,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   onOpenCardsPlanner,
   onRefresh,
   isRefreshing = false,
+  onDrilldown,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [notesQuery, setNotesQuery] = useState('');
@@ -53,29 +57,118 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 
   const arsRows = useMemo(
     () => [
-      { label: 'Saldo inicial', values: flow.arsCols.map((c) => c.saldoInicial), highlight: false, dynamicSign: false, detailKey: undefined as FlowDetailKey | undefined },
-      { label: 'Cobros previstos', values: flow.arsCols.map((c) => c.cobros), positive: true, dynamicSign: false, detailKey: 'cobros' as FlowDetailKey },
-      { label: 'Pagos operativos (efectivo y transferencia)', values: flow.arsCols.map((c) => -c.pagosEfectivo), negative: true, dynamicSign: false, detailKey: 'pagosEfectivo' as FlowDetailKey },
-      { label: 'Pagos de tarjeta de crédito (resumen y cuotas)', values: flow.arsCols.map((c) => -c.cuotasTarjeta), negative: true, dynamicSign: false, detailKey: 'cuotasTarjeta' as FlowDetailKey },
-      { label: 'Deudas bancarias y financieras', values: flow.arsCols.map((c) => -c.deudasBancarias), negative: true, dynamicSign: false, detailKey: 'deudasBancarias' as FlowDetailKey },
-      { label: 'Otros pagos previstos en pesos', values: flow.arsCols.map((c) => -c.otrosPagos), negative: true, dynamicSign: false, detailKey: 'otrosPagos' as FlowDetailKey },
-      { label: 'Compra de dólares · costo en pesos', values: flow.arsCols.map((c) => -c.compraUsdArs), dynamicSign: false, detailKey: undefined as FlowDetailKey | undefined },
-      { label: 'Reintegro estimado de impuestos · ARS', values: flow.arsCols.map((c) => c.reintegroImpuestos), positive: true, dynamicSign: false, detailKey: undefined as FlowDetailKey | undefined },
-      { label: 'Flujo neto', values: flow.arsCols.map((c) => c.neto), highlight: true, dynamicSign: true, detailKey: undefined as FlowDetailKey | undefined },
-      { label: 'Saldo final', values: flow.arsCols.map((c) => c.saldoFinal), highlight: true, dynamicSign: true, detailKey: undefined as FlowDetailKey | undefined },
+      {
+        label: 'Saldo inicial',
+        book: 'bancos' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
+        values: flow.arsCols.map((c) => c.saldoInicial),
+        highlight: false,
+        dynamicSign: false,
+        detailKey: undefined as FlowDetailKey | undefined,
+      },
+      {
+        label: 'Cobros previstos',
+        book: 'ingresos' as DiarioBookId,
+        sourceTab: 'presupuesto-editor',
+        sourceTabLabel: 'Editar ingresos',
+        values: flow.arsCols.map((c) => c.cobros),
+        positive: true,
+        dynamicSign: false,
+        detailKey: 'cobros' as FlowDetailKey,
+      },
+      {
+        label: 'Pagos operativos (efectivo y transferencia)',
+        book: 'egresos' as DiarioBookId,
+        sourceTab: 'presupuesto-editor',
+        sourceTabLabel: 'Editar presupuesto',
+        values: flow.arsCols.map((c) => -c.pagosEfectivo),
+        negative: true,
+        dynamicSign: false,
+        detailKey: 'pagosEfectivo' as FlowDetailKey,
+      },
+      {
+        label: 'Pagos de tarjeta de crédito (resumen y cuotas)',
+        book: 'tarjetas' as DiarioBookId,
+        sourceTab: 'planificador',
+        sourceTabLabel: 'Ir a Planificador',
+        values: flow.arsCols.map((c) => -c.cuotasTarjeta),
+        negative: true,
+        dynamicSign: false,
+        detailKey: 'cuotasTarjeta' as FlowDetailKey,
+      },
+      {
+        label: 'Deudas bancarias y financieras',
+        book: 'deudas' as DiarioBookId,
+        sourceTab: 'deudas',
+        sourceTabLabel: 'Ir a Deudas',
+        values: flow.arsCols.map((c) => -c.deudasBancarias),
+        negative: true,
+        dynamicSign: false,
+        detailKey: 'deudasBancarias' as FlowDetailKey,
+      },
+      {
+        label: 'Otros pagos previstos en pesos',
+        book: 'egresos' as DiarioBookId,
+        sourceTab: 'planificador',
+        sourceTabLabel: 'Ir a Planificador',
+        values: flow.arsCols.map((c) => -c.otrosPagos),
+        negative: true,
+        dynamicSign: false,
+        detailKey: 'otrosPagos' as FlowDetailKey,
+      },
+      {
+        label: 'Compra de dólares · costo en pesos',
+        book: 'bancos-usd' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
+        values: flow.arsCols.map((c) => -c.compraUsdArs),
+        dynamicSign: false,
+        detailKey: undefined as FlowDetailKey | undefined,
+      },
+      {
+        label: 'Reintegro estimado de impuestos · ARS',
+        book: 'ingresos' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
+        values: flow.arsCols.map((c) => c.reintegroImpuestos),
+        positive: true,
+        dynamicSign: false,
+        detailKey: undefined as FlowDetailKey | undefined,
+      },
+      {
+        label: 'Flujo neto',
+        book: 'bancos' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
+        values: flow.arsCols.map((c) => c.neto),
+        highlight: true,
+        dynamicSign: true,
+        detailKey: undefined as FlowDetailKey | undefined,
+      },
+      {
+        label: 'Saldo final',
+        book: 'bancos' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
+        values: flow.arsCols.map((c) => c.saldoFinal),
+        highlight: true,
+        dynamicSign: true,
+        detailKey: undefined as FlowDetailKey | undefined,
+      },
     ].filter((r) => !q || r.label.toLowerCase().includes(q)),
     [flow.arsCols, q]
   );
 
   const usdRows = useMemo(
     () => [
-      { label: 'Saldo inicial', values: flow.usdCols.map((c) => c.saldoInicial), isRate: false },
-      { label: 'Ingresos previstos', values: flow.usdCols.map((c) => c.ingresosUsd), isRate: false },
-      { label: 'Egresos previstos', values: flow.usdCols.map((c) => -c.egresosUsd), isRate: false },
-      { label: 'Compra prevista de USD', values: flow.usdCols.map((c) => c.compraUsd), isRate: false },
-      { label: 'Flujo neto', values: flow.usdCols.map((c) => c.neto), isRate: false },
-      { label: 'Saldo final', values: flow.usdCols.map((c) => c.saldoFinal), isRate: false },
-      { label: 'Tipo de cambio · ARS/USD', values: flow.usdCols.map((c) => c.rate), isRate: true },
+      { label: 'Saldo inicial', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.saldoInicial), isRate: false },
+      { label: 'Ingresos previstos', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.ingresosUsd), isRate: false },
+      { label: 'Egresos previstos', book: 'egresos-usd' as DiarioBookId, values: flow.usdCols.map((c) => -c.egresosUsd), isRate: false },
+      { label: 'Compra prevista de USD', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.compraUsd), isRate: false },
+      { label: 'Flujo neto', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.neto), isRate: false },
+      { label: 'Saldo final', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.saldoFinal), isRate: false },
+      { label: 'Tipo de cambio · ARS/USD', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.rate), isRate: true },
     ].filter((r) => !q || r.label.toLowerCase().includes(q)),
     [flow.usdCols, q]
   );
@@ -92,6 +185,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 
     const list: {
       key: FlowDetailKey;
+      book: DiarioBookId;
+      sourceTab?: string;
+      sourceTabLabel?: string;
       title: string;
       totalLabel: string;
       emptyMessage: string;
@@ -101,6 +197,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     }[] = [
       {
         key: 'cobros',
+        book: 'ingresos',
+        sourceTab: 'presupuesto-editor',
+        sourceTabLabel: 'Editar ingresos',
         title: 'Detalle de cobros previstos',
         totalLabel: 'Total cobros previstos',
         emptyMessage: 'No hay cobros recurrentes activos cargados.',
@@ -110,6 +209,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       },
       {
         key: 'pagosEfectivo',
+        book: 'egresos',
+        sourceTab: 'presupuesto-editor',
+        sourceTabLabel: 'Editar presupuesto',
         title: 'Detalle de pagos operativos (efectivo y transferencia)',
         totalLabel: 'Total pagos operativos',
         emptyMessage: 'No hay pagos operativos activos en efectivo/transferencia.',
@@ -119,6 +221,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       },
       {
         key: 'cuotasTarjeta',
+        book: 'tarjetas',
+        sourceTab: 'planificador',
+        sourceTabLabel: 'Ir a Planificador',
         title: 'Detalle de pagos de tarjeta de crédito (resumen y cuotas)',
         totalLabel: 'Total pagos de tarjeta',
         emptyMessage: 'No hay resúmenes ni cuotas de tarjeta programadas.',
@@ -128,6 +233,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       },
       {
         key: 'deudasBancarias',
+        book: 'deudas',
+        sourceTab: 'deudas',
+        sourceTabLabel: 'Ir a Deudas',
         title: 'Detalle de deudas bancarias y financieras',
         totalLabel: 'Total deudas bancarias y financieras',
         emptyMessage: 'No hay deudas bancarias ni financieras activas con cronograma cargado en Deudas.',
@@ -140,6 +248,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     if (flow.flowDetails.otrosPagos.length > 0) {
       list.push({
         key: 'otrosPagos',
+        book: 'egresos',
+        sourceTab: 'planificador',
+        sourceTabLabel: 'Ir a Planificador',
         title: 'Detalle de otros pagos previstos',
         totalLabel: 'Total otros pagos previstos',
         emptyMessage: 'Sin facturas adicionales programadas.',
@@ -219,7 +330,12 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       />
 
       {viewMode === 'proyectado' ? (
-        <FlujoProyectadoPanel flow={flow} startYm={startYm} searchQuery={searchQuery} />
+        <FlujoProyectadoPanel
+          flow={flow}
+          startYm={startYm}
+          searchQuery={searchQuery}
+          onDrilldown={onDrilldown}
+        />
       ) : (
         <>
       {/* Flujo en pesos */}
@@ -248,37 +364,59 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                   }`}
                 >
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap text-[var(--text)]">
-                    {row.detailKey ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectConcept(row.detailKey!)}
-                        title="Hacer clic para abrir el detalle abajo"
-                        className="text-left font-medium text-[var(--navy)] hover:underline"
-                      >
-                        {row.label}
-                      </button>
-                    ) : (
-                      row.label
-                    )}
-                  </td>
-                  {row.values.map((val, idx) => (
-                    <td
-                      key={flow.months[idx]}
-                      className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${
-                        row.dynamicSign
-                          ? val >= 0
-                            ? 'text-[var(--green)]'
-                            : 'text-[var(--red)]'
-                          : row.positive && val > 0
-                          ? 'text-[var(--green)]'
-                          : row.negative && val < 0
-                          ? 'text-[var(--red)]'
-                          : 'text-[var(--text)]'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (row.detailKey) handleSelectConcept(row.detailKey);
+                        onDrilldown?.({
+                          title: `Flujo · ${row.label}`,
+                          book: row.book,
+                          sourceTab: row.sourceTab,
+                          sourceTabLabel: row.sourceTabLabel,
+                        });
+                      }}
+                      title="Ver origen del cálculo y detalle"
+                      className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
-                      {formatArs(val)}
-                    </td>
-                  ))}
+                      {row.label}
+                    </button>
+                  </td>
+                  {row.values.map((val, idx) => {
+                    const ym = flow.months[idx];
+                    return (
+                      <td
+                        key={ym}
+                        className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${
+                          row.dynamicSign
+                            ? val >= 0
+                              ? 'text-[var(--green)]'
+                              : 'text-[var(--red)]'
+                            : row.positive && val > 0
+                            ? 'text-[var(--green)]'
+                            : row.negative && val < 0
+                            ? 'text-[var(--red)]'
+                            : 'text-[var(--text)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: `${row.label} · ${formatMonthLabel(ym, 'long')}`,
+                              book: row.book,
+                              month: ym,
+                              sourceTab: row.sourceTab,
+                              sourceTabLabel: row.sourceTabLabel,
+                            })
+                          }
+                          title={`Ver movimientos de ${row.label} en ${formatMonthLabel(ym, 'long')}`}
+                          className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                        >
+                          {formatArs(val)}
+                        </button>
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -307,13 +445,40 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
               {usdRows.map((row) => (
                 <tr key={row.label} className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]">
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap text-[var(--text)]">
-                    {row.label}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDrilldown?.({
+                          title: `Flujo USD · ${row.label}`,
+                          book: row.book,
+                        })
+                      }
+                      className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                    >
+                      {row.label}
+                    </button>
                   </td>
-                  {row.values.map((val, idx) => (
-                    <td key={flow.months[idx]} className="px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap text-[var(--text)]">
-                      {row.isRate ? formatArs(val) : formatUsd(val)}
-                    </td>
-                  ))}
+                  {row.values.map((val, idx) => {
+                    const ym = flow.months[idx];
+                    return (
+                      <td key={ym} className="px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap text-[var(--text)]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: `Flujo USD · ${row.label}`,
+                              subtitle: formatMonthLabel(ym, 'long'),
+                              book: row.book,
+                              month: ym,
+                            })
+                          }
+                          className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                        >
+                          {row.isRate ? formatArs(val) : formatUsd(val)}
+                        </button>
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -348,30 +513,73 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {sec.rows.map((item) => (
+                  {sec.rows.map((item) => {
+                    const isGenericSynthetic =
+                      item.id === 'fc-tc-planned' || item.id === 'fc-tc-current';
+                    const isRental = (item.sublabel || '').toLowerCase().includes('alquiler');
+                    const searchTerm = isGenericSynthetic || isRental ? undefined : item.label;
+                    const categoryTerm = isRental ? 'Alquileres' : undefined;
+                    return (
                     <tr key={item.id} className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]">
                       <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
-                        <span className="font-medium">{item.label}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: item.label,
+                              subtitle: item.sublabel,
+                              book: sec.book,
+                              category: categoryTerm,
+                              search: searchTerm,
+                              sourceTab: sec.sourceTab,
+                              sourceTabLabel: sec.sourceTabLabel,
+                            })
+                          }
+                          className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                        >
+                          {item.label}
+                        </button>
                         {item.sublabel && (
                           <span className="text-[11px] text-[var(--muted)] ml-1.5">· {item.sublabel}</span>
                         )}
                       </td>
-                      {item.values.map((v, i) => (
-                        <td
-                          key={flow.months[i]}
-                          className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${
-                            Math.abs(v) < 0.005
-                              ? 'text-[var(--muted)]'
-                              : v >= 0
-                              ? 'text-[var(--green)]'
-                              : 'text-[var(--red)]'
-                          }`}
-                        >
-                          {formatArs(v)}
-                        </td>
-                      ))}
+                      {item.values.map((v, i) => {
+                        const ym = flow.months[i];
+                        return (
+                          <td
+                            key={ym}
+                            className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${
+                              Math.abs(v) < 0.005
+                                ? 'text-[var(--muted)]'
+                                : v >= 0
+                                ? 'text-[var(--green)]'
+                                : 'text-[var(--red)]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onDrilldown?.({
+                                  title: `${item.label} · ${formatMonthLabel(ym, 'long')}`,
+                                  subtitle: item.sublabel,
+                                  book: sec.book,
+                                  month: ym,
+                                  category: categoryTerm,
+                                  search: searchTerm,
+                                  sourceTab: sec.sourceTab,
+                                  sourceTabLabel: sec.sourceTabLabel,
+                                })
+                              }
+                              className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                            >
+                              {formatArs(v)}
+                            </button>
+                          </td>
+                        );
+                      })}
                     </tr>
-                  ))}
+                    );
+                  })}
                   <tr className="border-t border-[var(--line)] bg-[#1b2437]/40 font-semibold">
                     <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap text-[var(--text)]">
                       {sec.totalLabel}

@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import type { selectFlowProjection } from '../../../application/site/SiteAnalyticsSelectors';
+import type { DiarioBookId, selectFlowProjection } from '../../../application/site/SiteAnalyticsSelectors';
 import { formatMonthLabel } from '../../../domain/shared/PeriodFilter';
 import { SiteDetailsAccordion, formatArs } from './SitePrimitives';
+import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 interface FlujoProyectadoPanelProps {
   flow: ReturnType<typeof selectFlowProjection>;
   startYm: string;
   searchQuery: string;
+  onDrilldown?: (req: SourceDrilldownRequest) => void;
 }
 
 const BNA_PRESETS = [
@@ -30,6 +32,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
   flow,
   startYm,
   searchQuery,
+  onDrilldown,
 }) => {
   const [bnaPresetId, setBnaPresetId] = useState<string>('120|14|UVA');
   const [bnaDiscountPct, setBnaDiscountPct] = useState<number>(0);
@@ -109,6 +112,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
     const list = [
       {
         label: 'Saldo inicial',
+        book: 'bancos' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
         values: simulation.cols.map((c) => c.saldoInicial),
         positive: false,
         negative: false,
@@ -118,6 +124,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
       {
         label: 'Cobros proyectados (histórico + extra)',
+        book: 'ingresos' as DiarioBookId,
+        sourceTab: 'presupuesto-editor',
+        sourceTabLabel: 'Editar ingresos',
         values: simulation.cols.map((c) => c.cobros),
         positive: true,
         negative: false,
@@ -127,6 +136,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
       {
         label: 'Pagos operativos (efectivo y transferencia)',
+        book: 'egresos' as DiarioBookId,
+        sourceTab: 'presupuesto-editor',
+        sourceTabLabel: 'Editar presupuesto',
         values: simulation.cols.map((c) => -c.pagosEfectivo),
         positive: false,
         negative: true,
@@ -136,6 +148,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
       {
         label: 'Pagos de tarjeta de crédito (resumen y cuotas)',
+        book: 'tarjetas' as DiarioBookId,
+        sourceTab: 'planificador',
+        sourceTabLabel: 'Ir a Planificador',
         values: simulation.cols.map((c) => -c.cuotasTarjeta),
         positive: false,
         negative: true,
@@ -145,6 +160,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
       {
         label: 'Deudas bancarias registradas (Supervielle / Procrear)',
+        book: 'deudas' as DiarioBookId,
+        sourceTab: 'deudas',
+        sourceTabLabel: 'Ir a Deudas',
         values: simulation.cols.map((c) => -c.deudasBancarias),
         positive: false,
         negative: true,
@@ -154,6 +172,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
       {
         label: 'Financiaciones a negociar (BNA / Hipotecario / SGR)',
+        book: 'deudas' as DiarioBookId,
+        sourceTab: 'deudas',
+        sourceTabLabel: 'Ir a Deudas',
         values: simulation.cols.map((c) => -c.simFinancing),
         positive: false,
         negative: true,
@@ -170,6 +191,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         ? [
             {
               label: 'Otros pagos previstos en pesos',
+              book: 'egresos' as DiarioBookId,
+              sourceTab: 'planificador',
+              sourceTabLabel: 'Ir a Planificador',
               values: simulation.cols.map((c) => -c.otrosPagos),
               positive: false,
               negative: true,
@@ -181,6 +205,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         : []),
       {
         label: 'Flujo neto proyectado',
+        book: 'bancos' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
         values: simulation.cols.map((c) => c.neto),
         positive: false,
         negative: false,
@@ -190,6 +217,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
       {
         label: 'Saldo final proyectado',
+        book: 'bancos' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
         values: simulation.cols.map((c) => c.saldoFinal),
         positive: false,
         negative: false,
@@ -436,37 +466,58 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
                   }`}
                 >
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap text-[var(--text)]">
-                    {row.onClick ? (
-                      <button
-                        type="button"
-                        onClick={row.onClick}
-                        title="Hacer clic para abrir el detalle de financiaciones abajo"
-                        className="text-left font-medium text-[var(--navy)] hover:underline"
-                      >
-                        {row.label}
-                      </button>
-                    ) : (
-                      row.label
-                    )}
-                  </td>
-                  {row.values.map((val, idx) => (
-                    <td
-                      key={flow.months[idx]}
-                      className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${
-                        row.dynamicSign
-                          ? val >= 0
-                            ? 'text-[var(--green)]'
-                            : 'text-[var(--red)]'
-                          : row.positive && val > 0
-                          ? 'text-[var(--green)]'
-                          : row.negative && val < 0
-                          ? 'text-[var(--red)]'
-                          : 'text-[var(--text)]'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        row.onClick?.();
+                        onDrilldown?.({
+                          title: `Proyectado · ${row.label}`,
+                          book: row.book,
+                          sourceTab: row.sourceTab,
+                          sourceTabLabel: row.sourceTabLabel,
+                        });
+                      }}
+                      title="Ver origen en Diario"
+                      className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
-                      {formatArs(val)}
-                    </td>
-                  ))}
+                      {row.label}
+                    </button>
+                  </td>
+                  {row.values.map((val, idx) => {
+                    const ym = flow.months[idx];
+                    return (
+                      <td
+                        key={ym}
+                        className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${
+                          row.dynamicSign
+                            ? val >= 0
+                              ? 'text-[var(--green)]'
+                              : 'text-[var(--red)]'
+                            : row.positive && val > 0
+                            ? 'text-[var(--green)]'
+                            : row.negative && val < 0
+                            ? 'text-[var(--red)]'
+                            : 'text-[var(--text)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: `${row.label} · ${formatMonthLabel(ym, 'long')}`,
+                              book: row.book,
+                              month: ym,
+                              sourceTab: row.sourceTab,
+                              sourceTabLabel: row.sourceTabLabel,
+                            })
+                          }
+                          className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                        >
+                          {formatArs(val)}
+                        </button>
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -500,18 +551,48 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
               {filteredFinancingRows.map((item) => (
                 <tr key={item.id} className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]">
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap font-medium text-[var(--text)]">
-                    {item.label}
-                  </td>
-                  {item.values.map((v, i) => (
-                    <td
-                      key={flow.months[i]}
-                      className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${
-                        Math.abs(v) < 0.005 ? 'text-[var(--muted)]' : 'text-[var(--red)]'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDrilldown?.({
+                          title: item.label,
+                          book: 'deudas',
+                          sourceTab: 'deudas',
+                          sourceTabLabel: 'Ir a Deudas',
+                        })
+                      }
+                      className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
-                      {formatArs(v)}
-                    </td>
-                  ))}
+                      {item.label}
+                    </button>
+                  </td>
+                  {item.values.map((v, i) => {
+                    const ym = flow.months[i];
+                    return (
+                      <td
+                        key={ym}
+                        className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${
+                          Math.abs(v) < 0.005 ? 'text-[var(--muted)]' : 'text-[var(--red)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: `${item.label} · ${formatMonthLabel(ym, 'long')}`,
+                              book: 'deudas',
+                              month: ym,
+                              sourceTab: 'deudas',
+                              sourceTabLabel: 'Ir a Deudas',
+                            })
+                          }
+                          className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                        >
+                          {formatArs(v)}
+                        </button>
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
               <tr className="border-t border-[var(--line)] bg-[#1b2437]/40 font-semibold">

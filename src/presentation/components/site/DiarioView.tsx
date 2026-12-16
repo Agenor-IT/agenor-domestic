@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Eye, Pencil, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import {
   DIARIO_BOOKS,
   DiarioBookId,
   DomesticSiteDataset,
   LedgerRow,
+  isTaxOrPerception,
   selectDiarioRows,
 } from '../../../application/site/SiteAnalyticsSelectors';
 import type { DomJournalEntryDTO } from '../../../domain/repositories/IAccountingRepository';
@@ -31,6 +32,8 @@ interface DiarioViewProps {
   onDeleteTransaction: (txId: string) => void;
   onRefresh?: () => void;
   isRefreshing?: boolean;
+  presetFilter?: { category?: string; search?: string; onlyTax?: boolean } | null;
+  onClearPresetFilter?: () => void;
 }
 
 const READONLY_TOOLTIP = 'Solo lectura: asiento contable / anulación (partida doble)';
@@ -49,9 +52,19 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   onDeleteTransaction,
   onRefresh,
   isRefreshing = false,
+  presetFilter,
+  onClearPresetFilter,
 }) => {
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(presetFilter?.search ?? '');
   const [inspectEntry, setInspectEntry] = useState<DomJournalEntryDTO | null>(null);
+
+  useEffect(() => {
+    if (presetFilter?.search !== undefined) {
+      setSearchQuery(presetFilter.search);
+    } else if (!presetFilter) {
+      setSearchQuery('');
+    }
+  }, [presetFilter]);
   const bookMeta = DIARIO_BOOKS.find((b) => b.id === book) ?? DIARIO_BOOKS[0];
   const periodInfo = useMemo(() => resolvePeriodRange(periodFilter), [periodFilter]);
   const isUsdBook =
@@ -84,14 +97,33 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
+    const catNorm = presetFilter?.category?.trim().toLowerCase();
+    const onlyTax = Boolean(presetFilter?.onlyTax);
+    if (!q && !catNorm && !onlyTax) return rows;
+    return rows.filter((r) => {
+      if (catNorm && (r.category || '').trim().toLowerCase() !== catNorm) {
+        return false;
+      }
+      if (
+        onlyTax &&
+        !isTaxOrPerception(r.category || '') &&
+        !isTaxOrPerception(r.concept)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         r.concept.toLowerCase().includes(q) ||
         r.account.toLowerCase().includes(q) ||
+        (r.category || '').toLowerCase().includes(q) ||
         r.date.toLowerCase().includes(q)
-    );
-  }, [rows, searchQuery]);
+      );
+    });
+  }, [rows, searchQuery, presetFilter]);
+
+  const hasCustomQuery = Boolean(
+    searchQuery.trim() || presetFilter?.category || presetFilter?.onlyTax
+  );
 
   const querySummary = useMemo(() => {
     let totalDebit = 0;
@@ -107,13 +139,13 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
       book === 'deudas' ||
       book === 'deudas-usd';
     const netQuery = isCreditNormal ? totalCredit - totalDebit : totalDebit - totalCredit;
-    const accountBalance = searchQuery.trim()
+    const accountBalance = hasCustomQuery
       ? netQuery
       : rows.length > 0
       ? rows[rows.length - 1].balance
       : 0;
     return { totalDebit, totalCredit, accountBalance };
-  }, [filteredRows, rows, searchQuery, book]);
+  }, [filteredRows, rows, hasCustomQuery, book]);
 
   const handleViewRow = (row: LedgerRow) => {
     if (row.transactionId) {
@@ -308,7 +340,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
             </div>
             <div className="rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 min-w-[135px]">
               <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted)]">
-                {searchQuery.trim() ? 'Saldo consulta' : 'Saldo cuenta'}
+                {hasCustomQuery ? 'Saldo consulta' : 'Saldo cuenta'}
               </p>
               <p className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--text)]">
                 {formatBookAmount(querySummary.accountBalance)}
@@ -327,9 +359,41 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
         emptyMessage={`Sin movimientos en ${bookMeta.label} para el período seleccionado.`}
         headerSlot={
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-xs font-medium text-[var(--muted)]">
-              {filteredRows.length} {filteredRows.length === 1 ? 'movimiento' : 'movimientos'} · {periodInfo.label}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[var(--muted)]">
+                {filteredRows.length} {filteredRows.length === 1 ? 'movimiento' : 'movimientos'} · {periodInfo.label}
+              </span>
+              {presetFilter?.category && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] font-medium text-[#a2baff]">
+                  <span>Categoría: {presetFilter.category}</span>
+                  {onClearPresetFilter && (
+                    <button
+                      type="button"
+                      aria-label="Quitar filtro de categoría"
+                      onClick={onClearPresetFilter}
+                      className="hover:text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </span>
+              )}
+              {presetFilter?.onlyTax && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] font-medium text-[#a2baff]">
+                  <span>Solo impuestos</span>
+                  {onClearPresetFilter && (
+                    <button
+                      type="button"
+                      aria-label="Quitar filtro de impuestos"
+                      onClick={onClearPresetFilter}
+                      className="hover:text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </span>
+              )}
+            </div>
             <div className="relative w-full sm:w-72">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
               <input

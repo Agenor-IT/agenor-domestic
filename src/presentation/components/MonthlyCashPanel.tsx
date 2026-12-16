@@ -22,6 +22,8 @@ import { MonthlyCashNotEnabledError } from '../../infrastructure/SupabaseDomMont
 import { FormattedNumberInput } from './FormattedNumberInput';
 import { SearchableSelect } from './SearchableSelect';
 import { SiteDetailsAccordion } from './site/SitePrimitives';
+import type { DiarioBookId } from '../../application/site/SiteAnalyticsSelectors';
+import type { SourceDrilldownRequest } from './site/SourceDrilldownDrawer';
 
 const fieldCls =
   'h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm text-[var(--text)] focus:border-[var(--navy)] focus:outline-none disabled:opacity-50';
@@ -53,6 +55,7 @@ export function MonthlyCashPanel({
   onTransactions,
   onQuickPayCard,
   onSnapshotChange,
+  onDrilldown,
 }: {
   personaPadreId: number;
   repository: IMonthlyCashRepository;
@@ -60,6 +63,7 @@ export function MonthlyCashPanel({
   onTransactions(): void;
   onQuickPayCard?: (plan: CardCashPlan, cardName: string, pendingAmount: number) => void;
   onSnapshotChange?: () => void;
+  onDrilldown?: (req: SourceDrilldownRequest) => void;
 }) {
   const [snapshot, setSnapshot] = useState<MonthlyCashSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -325,6 +329,9 @@ export function MonthlyCashPanel({
       {
         key: 'fixed',
         label: 'Gastos fijos estimados',
+        book: 'egresos' as DiarioBookId,
+        sourceTab: 'presupuesto-editor',
+        sourceTabLabel: 'Editar presupuesto',
         values: projection.rows.map((r) => r.fixed.toFormattedString()),
         tone: 'text-[var(--text)]',
         highlight: false,
@@ -332,6 +339,9 @@ export function MonthlyCashPanel({
       {
         key: 'otherBudgets',
         label: 'Otros presupuestos',
+        book: 'egresos' as DiarioBookId,
+        sourceTab: 'presupuesto-editor',
+        sourceTabLabel: 'Editar presupuesto',
         values: projection.rows.map((r) => r.otherBudgets.toFormattedString()),
         tone: 'text-[var(--text)]',
         highlight: false,
@@ -339,6 +349,9 @@ export function MonthlyCashPanel({
       {
         key: 'bills',
         label: 'Facturas pendientes',
+        book: 'egresos' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
         values: projection.rows.map((r) => r.bills.toFormattedString()),
         tone: 'text-[var(--text)]',
         highlight: false,
@@ -346,6 +359,9 @@ export function MonthlyCashPanel({
       {
         key: 'cards',
         label: 'Tarjetas por pagar según plan',
+        book: 'tarjetas' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
         values: projection.rows.map((r) => r.cards.toFormattedString()),
         tone: 'text-[var(--text)] font-medium',
         highlight: false,
@@ -353,6 +369,9 @@ export function MonthlyCashPanel({
       {
         key: 'paid',
         label: 'Pagos ya registrados',
+        book: 'tarjetas' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
         values: projection.rows.map((r) => r.paid.toFormattedString()),
         tone: 'text-[var(--green)]',
         highlight: false,
@@ -360,6 +379,9 @@ export function MonthlyCashPanel({
       {
         key: 'total',
         label: 'Total egresos previstos',
+        book: 'egresos' as DiarioBookId,
+        sourceTab: undefined as string | undefined,
+        sourceTabLabel: undefined as string | undefined,
         values: projection.rows.map((r) => r.total.toFormattedString()),
         tone: 'text-[var(--red)] font-bold',
         highlight: true,
@@ -630,16 +652,46 @@ export function MonthlyCashPanel({
                       }`}
                     >
                       <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 text-xs sm:text-sm whitespace-nowrap text-[var(--text)]">
-                        {mRow.label}
-                      </td>
-                      {mRow.values.map((val, idx) => (
-                        <td
-                          key={projection.rows[idx].month}
-                          className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${mRow.tone}`}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: `Planificador · ${mRow.label}`,
+                              book: mRow.book,
+                              sourceTab: mRow.sourceTab,
+                              sourceTabLabel: mRow.sourceTabLabel,
+                            })
+                          }
+                          className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                         >
-                          {val}
-                        </td>
-                      ))}
+                          {mRow.label}
+                        </button>
+                      </td>
+                      {mRow.values.map((val, idx) => {
+                        const rowMonth = projection.rows[idx].month;
+                        return (
+                          <td
+                            key={rowMonth}
+                            className={`px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap ${mRow.tone}`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onDrilldown?.({
+                                  title: `${mRow.label} · ${shortMonthLabel(rowMonth)}`,
+                                  book: mRow.book,
+                                  month: rowMonth,
+                                  sourceTab: mRow.sourceTab,
+                                  sourceTabLabel: mRow.sourceTabLabel,
+                                })
+                              }
+                              className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                            >
+                              {val}
+                            </button>
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))}
                   {hasAnyCardBudgets && (
@@ -733,10 +785,20 @@ export function MonthlyCashPanel({
                         <React.Fragment key={p.id}>
                           <tr className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]">
                             <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap">
-                              <div className="font-medium text-[var(--text)]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onDrilldown?.({
+                                    title: `${cardNameOf(p.cardId)} · ${shortMonthLabel(p.month)}`,
+                                    book: 'tarjetas',
+                                    month: p.month,
+                                  })
+                                }
+                                className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                              >
                                 {cardNameOf(p.cardId)} ·{' '}
                                 <span className="capitalize">{shortMonthLabel(p.month)}</span>
-                              </div>
+                              </button>
                               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
                                 <span className="rounded border border-[var(--line)] px-1.5 py-0.2 text-[10px]">
                                   {p.source === 'statement' ? 'Resumen real' : 'Estimación'}
@@ -880,7 +942,19 @@ export function MonthlyCashPanel({
                         className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]"
                       >
                         <td className="px-3.5 py-2 font-medium text-[var(--text)]">
-                          {bill.description}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDrilldown?.({
+                                title: `Factura · ${bill.description}`,
+                                book: 'egresos',
+                                search: bill.description,
+                              })
+                            }
+                            className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                          >
+                            {bill.description}
+                          </button>
                         </td>
                         <td className="px-3.5 py-2 text-xs whitespace-nowrap">
                           {bill.dueDate ? (
