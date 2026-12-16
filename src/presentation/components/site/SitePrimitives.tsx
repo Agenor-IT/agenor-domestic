@@ -48,6 +48,7 @@ interface SiteSortableTableProps<T> {
   initialSortDir?: 'asc' | 'desc';
   zebra?: boolean;
   rowClassName?: (row: T) => string;
+  headerSlot?: React.ReactNode;
 }
 
 export function SiteSortableTable<T>({
@@ -61,6 +62,7 @@ export function SiteSortableTable<T>({
   initialSortDir = 'asc',
   zebra = false,
   rowClassName,
+  headerSlot,
 }: SiteSortableTableProps<T>) {
   const [localSearch, setLocalSearch] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(initialSortKey ?? null);
@@ -125,6 +127,11 @@ export function SiteSortableTable<T>({
       )}
 
       <div className="site-table-wrap">
+        {headerSlot && (
+          <div className="border-b border-[var(--line)] bg-[var(--table-head,#202633)] px-3.5 py-2.5">
+            {headerSlot}
+          </div>
+        )}
         <table className="w-full border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-[var(--line)] bg-[var(--table-head,#202633)] text-xs font-medium text-[var(--muted)]">

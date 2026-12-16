@@ -12,6 +12,8 @@ interface PeriodFilterBarProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
   searchPlaceholder?: string;
+  hideSearch?: boolean;
+  rightSlot?: React.ReactNode;
 }
 
 const MODE_OPTIONS: { value: PeriodFilterMode; label: string }[] = [
@@ -34,6 +36,8 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
   searchQuery,
   onSearchChange,
   searchPlaceholder = 'Ej. combustible',
+  hideSearch = false,
+  rightSlot,
 }) => {
   const [draft, setDraft] = useState<PeriodFilterState>(filter);
 
@@ -227,32 +231,36 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
           )}
         </form>
 
-        <div className="flex flex-col gap-1 lg:w-72">
-          <label htmlFor="site-global-search" className="text-[11px] font-medium text-[var(--muted)]">
-            Buscar en esta pantalla
-          </label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
-            <input
-              id="site-global-search"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={searchPlaceholder}
-              className={`${inputClass} w-full pl-8 pr-8`}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                aria-label="Limpiar búsqueda"
-                onClick={() => onSearchChange('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
+        {rightSlot ? (
+          <div className="flex flex-wrap items-stretch gap-2">{rightSlot}</div>
+        ) : !hideSearch ? (
+          <div className="flex flex-col gap-1 lg:w-72">
+            <label htmlFor="site-global-search" className="text-[11px] font-medium text-[var(--muted)]">
+              Buscar en esta pantalla
+            </label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+              <input
+                id="site-global-search"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder={searchPlaceholder}
+                className={`${inputClass} w-full pl-8 pr-8`}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Limpiar búsqueda"
+                  onClick={() => onSearchChange('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        ) : null}
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Eye, Pencil, RefreshCw, Trash2, X } from 'lucide-react';
+import { BookOpen, Eye, Pencil, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import {
   DIARIO_BOOKS,
   DiarioBookId,
@@ -92,6 +92,28 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
         r.date.toLowerCase().includes(q)
     );
   }, [rows, searchQuery]);
+
+  const querySummary = useMemo(() => {
+    let totalDebit = 0;
+    let totalCredit = 0;
+    for (const r of filteredRows) {
+      totalDebit += r.debit;
+      totalCredit += r.credit;
+    }
+    const isCreditNormal =
+      book === 'tarjetas' ||
+      book === 'tarjetas-usd' ||
+      book === 'ingresos' ||
+      book === 'deudas' ||
+      book === 'deudas-usd';
+    const netQuery = isCreditNormal ? totalCredit - totalDebit : totalDebit - totalCredit;
+    const accountBalance = searchQuery.trim()
+      ? netQuery
+      : rows.length > 0
+      ? rows[rows.length - 1].balance
+      : 0;
+    return { totalDebit, totalCredit, accountBalance };
+  }, [filteredRows, rows, searchQuery, book]);
 
   const handleViewRow = (row: LedgerRow) => {
     if (row.transactionId) {
@@ -269,6 +291,31 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
         onApply={onApplyPeriod}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        hideSearch
+        rightSlot={
+          <>
+            <div className="rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 min-w-[125px]">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted)]">Total Debe</p>
+              <p className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--green)]">
+                {formatBookAmount(querySummary.totalDebit)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 min-w-[125px]">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted)]">Total Haber</p>
+              <p className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--red)]">
+                {formatBookAmount(querySummary.totalCredit)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-1.5 min-w-[135px]">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--muted)]">
+                {searchQuery.trim() ? 'Saldo consulta' : 'Saldo cuenta'}
+              </p>
+              <p className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--text)]">
+                {formatBookAmount(querySummary.accountBalance)}
+              </p>
+            </div>
+          </>
+        }
       />
 
       <SiteSortableTable
@@ -278,6 +325,34 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
         initialSortKey="date"
         initialSortDir="desc"
         emptyMessage={`Sin movimientos en ${bookMeta.label} para el período seleccionado.`}
+        headerSlot={
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-xs font-medium text-[var(--muted)]">
+              {filteredRows.length} {filteredRows.length === 1 ? 'movimiento' : 'movimientos'} · {periodInfo.label}
+            </span>
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+              <input
+                id="diario-table-search"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar en esta pantalla (ej. combustible)"
+                className="h-8 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] pl-8 pr-7 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Limpiar búsqueda"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        }
       />
 
       {inspectEntry && (
