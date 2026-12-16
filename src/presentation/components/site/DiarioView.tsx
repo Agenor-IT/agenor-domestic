@@ -105,7 +105,13 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   };
 
   const columns: SiteColumn<LedgerRow>[] = [
-    { key: 'date', label: 'Fecha', sortValue: (r) => `${r.date}#${String(r.entryNumber ?? 0).padStart(9, '0')}#${r.id}`, render: (r) => formatDateShort(r.date) },
+    {
+      key: 'date',
+      label: 'Fecha',
+      sortValue: (r) =>
+        Number((r.date || '0000-00-00').slice(0, 10).replace(/-/g, '')) * 1_000_000 + (r.entryNumber ?? 0),
+      render: (r) => formatDateShort(r.date),
+    },
     { key: 'concept', label: 'Concepto', sortValue: (r) => r.concept, render: (r) => r.concept },
     { key: 'account', label: 'Cuenta', sortValue: (r) => r.account, render: (r) => r.account },
     {
