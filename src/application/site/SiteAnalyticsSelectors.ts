@@ -396,7 +396,6 @@ export function selectResumenData(data: DomesticSiteDataset) {
     ingresosPeriodo,
     gastosPeriodo,
     cuotasProximas,
-    totalDebtBalance,
     cardFutureUnaccrued,
     cardDebtUsd,
     cardCreditLimit,
