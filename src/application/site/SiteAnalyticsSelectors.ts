@@ -656,7 +656,7 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
       case 'egresos-usd':
         return acc.kind === 'expense' && isUsdAccount(acc);
       case 'deudas':
-        return acc.kind === 'liability' && code !== '2.1.01.04';
+        return acc.kind === 'liability' && code !== '2.1.01.04' && code !== '2.1.01.05';
       case 'creditos':
         return code.startsWith('1.1.03.');
     }
@@ -682,7 +682,7 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
         const acc = accountById.get(line.accountId);
         if (!matchesBook(acc)) continue;
         const usdUnits =
-          book === 'bancos-usd' || book === 'tarjetas-usd' || book === 'egresos-usd'
+          book === 'bancos-usd'
             ? parseUsdUnitsFromMemo(line.memo || entry.description)
             : null;
         const lineDebit = usdUnits !== null ? (line.debit > 0 ? usdUnits : 0) : line.debit;
