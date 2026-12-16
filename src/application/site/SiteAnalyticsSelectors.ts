@@ -112,7 +112,7 @@ function isUsdAccount(acc?: DomAccountDTO): boolean {
 
 export function parseUsdUnitsFromMemo(text?: string | null): number | null {
   if (!text) return null;
-  const match = /\bUSD\s+([0-9]+(?:[.,][0-9]+)?)/i.exec(text);
+  const match = /\bUSD[:\s]+([0-9]+(?:[.,][0-9]+)?)/i.exec(text);
   if (!match) return null;
   const normalized = match[1].replace(',', '.');
   const parsed = Number(normalized);
@@ -681,7 +681,10 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
       for (const line of entry.lines) {
         const acc = accountById.get(line.accountId);
         if (!matchesBook(acc)) continue;
-        const usdUnits = book === 'bancos-usd' ? parseUsdUnitsFromMemo(line.memo || entry.description) : null;
+        const usdUnits =
+          book === 'bancos-usd' || book === 'tarjetas-usd' || book === 'egresos-usd'
+            ? parseUsdUnitsFromMemo(line.memo || entry.description)
+            : null;
         const lineDebit = usdUnits !== null ? (line.debit > 0 ? usdUnits : 0) : line.debit;
         const lineCredit = usdUnits !== null ? (line.credit > 0 ? usdUnits : 0) : line.credit;
         if (isBeforePeriod) {
