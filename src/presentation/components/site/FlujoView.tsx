@@ -7,6 +7,7 @@ import { PeriodFilterState, formatMonthLabel, resolveMatrixMonths } from '../../
 import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import { SiteDetailsAccordion, formatArs, formatUsd } from './SitePrimitives';
+import { FlujoProyectadoPanel } from './FlujoProyectadoPanel';
 
 type FlowDetailKey = 'cobros' | 'pagosEfectivo' | 'cuotasTarjeta' | 'deudasBancarias' | 'otrosPagos';
 
@@ -29,6 +30,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [notesQuery, setNotesQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'real' | 'proyectado'>('real');
   const [openDetail, setOpenDetail] = useState<Record<FlowDetailKey, boolean>>({
     cobros: false,
     pagosEfectivo: false,
@@ -165,16 +167,46 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     <div className="space-y-6">
       <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">Proyección 12 meses</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">Flujo de caja</h1>
+          <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
+            {viewMode === 'real' ? 'Proyección 12 meses · Datos confirmados' : 'Presupuesto y deudas con financiaciones proyectadas'}
+          </p>
+          <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
+            {viewMode === 'real' ? 'Flujo de caja real' : 'Flujo de caja proyectado'}
+          </h1>
         </div>
-        <button
-          type="button"
-          onClick={onOpenCardsPlanner}
-          className="rounded-lg border border-[#3b507a] bg-[#1b2437] px-3 py-1.5 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
-        >
-          Planificar tarjetas y vencimientos
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--panel)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('real')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                viewMode === 'real'
+                  ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                  : 'text-[var(--muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              Flujo de caja real
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('proyectado')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                viewMode === 'proyectado'
+                  ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                  : 'text-[var(--muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              Flujo de caja proyectado
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenCardsPlanner}
+            className="rounded-lg border border-[#3b507a] bg-[#1b2437] px-3 py-1.5 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
+          >
+            Planificar tarjetas y vencimientos
+          </button>
+        </div>
       </header>
 
       <PeriodFilterBar
@@ -186,6 +218,10 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         isRefreshing={isRefreshing}
       />
 
+      {viewMode === 'proyectado' ? (
+        <FlujoProyectadoPanel flow={flow} startYm={startYm} searchQuery={searchQuery} />
+      ) : (
+        <>
       {/* Flujo en pesos */}
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-[var(--text)]">Flujo en pesos</h2>
@@ -374,6 +410,8 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
           </ul>
         </div>
       </SiteDetailsAccordion>
+        </>
+      )}
     </div>
   );
 };
