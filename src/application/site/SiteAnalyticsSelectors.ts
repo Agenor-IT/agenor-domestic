@@ -741,70 +741,147 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       };
     });
 
-  const itemizedRows = [
-    ...data.ventures
-      .filter((v) => v.status === 'activo')
-      .map((v) => ({
-        id: `v-${v.id}`,
-        group: 'Cobros previstos',
-        label: `${v.clientName} · ${v.projectName}`,
+  type FlowDetailRow = { id: string; label: string; sublabel?: string; values: number[] };
+
+  const cobrosDetail: FlowDetailRow[] = data.ventures
+    .filter((v) => v.status === 'activo')
+    .map((v) => {
+      const alreadyFirstMonth =
+        months[0] === startYm &&
+        data.transactions.some((tx) => tx.occurredOn?.slice(0, 7) === months[0] && matchesVentureTx(v, tx));
+      return {
+        id: `fc-v-${v.id}`,
+        label: v.clientName,
+        sublabel: alreadyFirstMonth ? `Ya cobrado en ${startYm} · ${v.projectName}` : v.projectName,
         values: months.map((ym, idx) => {
-          if (idx === 0 && ym === startYm) {
-            const alreadyCollected = data.transactions.some(
-              (tx) => tx.occurredOn?.slice(0, 7) === ym && matchesVentureTx(v, tx)
-            );
-            if (alreadyCollected) return 0;
-          }
+          if (idx === 0 && ym === startYm && alreadyFirstMonth) return 0;
           return resolveVentureProjectedAmount(v, ym, data.transactions);
         }),
-      })),
-    ...data.expenses
-      .filter((e) => e.status === 'activo' && isCashOrBankExpense(e))
-      .map((e) => ({
-        id: `e-${e.id}`,
-        group: 'Pagos operativos',
-        label: `${e.supplierName} · ${e.concept}`,
+      };
+    });
+
+  const firstMonthCashTxs =
+    months[0] === startYm
+      ? data.transactions.filter(
+          (tx) =>
+            tx.occurredOn?.slice(0, 7) === startYm &&
+            (tx.paymentMethod === 'Caja Efectivo' || tx.paymentMethod === 'C.A. Naranja')
+        )
+      : [];
+
+  const pagosEfectivoDetail: FlowDetailRow[] = data.expenses
+    .filter((e) => e.status === 'activo' && isCashOrBankExpense(e))
+    .map((e) => {
+      const firstProjected = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, months[0] ?? startYm);
+      const paidFirstMonth =
+        months[0] === startYm
+          ? firstMonthCashTxs.filter((tx) => matchesExpenseTx(e, tx)).reduce((acc, tx) => acc + tx.amount, 0)
+          : 0;
+      const firstPending = Math.max(0, firstProjected - paidFirstMonth);
+      return {
+        id: `fc-e-${e.id}`,
+        label: e.supplierName,
+        sublabel:
+          months[0] === startYm && paidFirstMonth > 0
+            ? `${e.concept} (ya abonado en ${startYm})`
+            : e.concept,
         values: months.map((ym, idx) => {
-          const projected = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym);
-          if (idx === 0 && ym === startYm) {
-            const paidInMonth = data.transactions
-              .filter(
-                (tx) =>
-                  tx.occurredOn?.slice(0, 7) === ym &&
-                  (tx.paymentMethod === 'Caja Efectivo' || tx.paymentMethod === 'C.A. Naranja') &&
-                  matchesExpenseTx(e, tx)
-              )
-              .reduce((acc, tx) => acc + tx.amount, 0);
-            return -Math.max(0, projected - paidInMonth);
-          }
-          return -projected;
+          if (idx === 0 && ym === startYm) return -firstPending;
+          return -getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym);
         }),
-      })),
-    ...data.debts
-      .filter((d) => d.balance > 0 && d.terms && !isCardDebt(d))
-      .map((d) => {
-        const perMonth = bankDebtScheduleById.get(d.id);
-        return {
-          id: `d-${d.id}`,
-          group: 'Deudas bancarias',
-          label: `${d.creditor} · ${d.type}`,
-          values: months.map((ym) => -(perMonth?.get(ym) ?? 0)),
-        };
-      }),
-    ...data.debts
-      .filter((d) => d.balance > 0 && d.terms && isCardDebt(d))
-      .map((d) => {
-        const perMonth = cardDebtScheduleById.get(d.id);
-        return {
-          id: `d-${d.id}`,
-          group: 'Cuotas de tarjeta',
-          label: `${d.creditor} · ${d.type}`,
-          values: months.map((ym) => -(perMonth?.get(ym) ?? 0)),
-        };
-      }),
+      };
+    });
+
+  const cardModeByIdx = months.map((ym, idx) => {
+    const plannedCards = (data.cashSnapshot?.plans ?? [])
+      .filter((p) => p.month === ym)
+      .reduce((s, p) => s + (p.planned ?? p.total), 0);
+    if (plannedCards > 0) return { mode: 'planned' as const, plannedCards };
+    if (idx === 0 && ym === startYm) return { mode: 'partial_zero' as const, plannedCards: 0 };
+    if (idx === 1 && resumen.cardDebt > 0) return { mode: 'current_card_debt' as const, plannedCards: 0 };
+    return { mode: 'formula' as const, plannedCards: 0 };
+  });
+
+  const cuotasTarjetaDetail: FlowDetailRow[] = [];
+  if (cardModeByIdx.some((m) => m.mode === 'planned')) {
+    cuotasTarjetaDetail.push({
+      id: 'fc-tc-planned',
+      label: 'Planificador mensual de tarjetas',
+      sublabel: 'Resúmenes programados manualmente',
+      values: cardModeByIdx.map((m) => (m.mode === 'planned' ? -m.plannedCards : 0)),
+    });
+  }
+  if (cardModeByIdx.some((m) => m.mode === 'current_card_debt')) {
+    cuotasTarjetaDetail.push({
+      id: 'fc-tc-current',
+      label: 'Resumen en curso · Deuda en tarjetas ARS',
+      sublabel: 'Saldo acumulado a vencer el mes próximo',
+      values: cardModeByIdx.map((m) => (m.mode === 'current_card_debt' ? -resumen.cardDebt : 0)),
+    });
+  }
+  for (const d of data.debts) {
+    if (d.balance <= 0 || !d.terms || !isCardDebt(d)) continue;
+    const perMonth = cardDebtScheduleById.get(d.id);
+    cuotasTarjetaDetail.push({
+      id: `fc-tc-d-${d.id}`,
+      label: d.creditor,
+      sublabel: d.type,
+      values: months.map((ym, idx) => (cardModeByIdx[idx].mode === 'formula' ? -(perMonth?.get(ym) ?? 0) : 0)),
+    });
+  }
+  for (const e of data.expenses) {
+    if (e.status !== 'activo' || isCashOrBankExpense(e)) continue;
+    cuotasTarjetaDetail.push({
+      id: `fc-tc-e-${e.id}`,
+      label: e.supplierName,
+      sublabel: `${e.concept} (pago al vto. mes sig.)`,
+      values: months.map((ym, idx) =>
+        cardModeByIdx[idx].mode === 'formula'
+          ? -getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, prevMonthYm(ym))
+          : 0
+      ),
+    });
+  }
+
+  const deudasBancariasDetail: FlowDetailRow[] = bankDebtRows.map((bd) => ({
+    id: `fc-${bd.id}`,
+    label: bd.creditor,
+    sublabel: bd.concept,
+    values: bd.values,
+  }));
+
+  const otrosPagosDetail: FlowDetailRow[] = (data.cashSnapshot?.bills ?? [])
+    .map((b, i) => ({
+      id: `fc-bill-${b.id ?? i}`,
+      label: b.description || b.category || 'Factura programada',
+      sublabel: `Vto. ${b.dueDate ?? b.date}`,
+      values: months.map((ym) =>
+        (b.dueDate ?? b.date).slice(0, 7) === ym ? -pendingBillAmount(b).toAmount() : 0
+      ),
+    }))
+    .filter((row) => row.values.some((v) => Math.abs(v) > 0.005));
+
+  const itemizedRows = [
+    ...cobrosDetail.map((r) => ({ id: r.id, group: 'Cobros previstos', label: r.label, values: r.values })),
+    ...pagosEfectivoDetail.map((r) => ({ id: r.id, group: 'Pagos operativos', label: r.label, values: r.values })),
+    ...deudasBancariasDetail.map((r) => ({ id: r.id, group: 'Deudas bancarias', label: r.label, values: r.values })),
+    ...cuotasTarjetaDetail.map((r) => ({ id: r.id, group: 'Pagos de tarjeta', label: r.label, values: r.values })),
   ];
 
-  return { months, arsCols, usdCols, itemizedRows, bankDebtRows };
+  return {
+    months,
+    arsCols,
+    usdCols,
+    itemizedRows,
+    bankDebtRows,
+    flowDetails: {
+      cobros: cobrosDetail,
+      pagosEfectivo: pagosEfectivoDetail,
+      cuotasTarjeta: cuotasTarjetaDetail,
+      deudasBancarias: deudasBancariasDetail,
+      otrosPagos: otrosPagosDetail,
+    },
+  };
 }
 
 export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: string, monthsOverride?: string[]) {

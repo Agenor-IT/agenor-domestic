@@ -213,22 +213,30 @@ export function SiteSortableTable<T>({
 }
 
 interface SiteDetailsAccordionProps {
+  id?: string;
   title: string;
   subtitle?: string;
   count?: number;
   defaultOpen?: boolean;
+  isOpen?: boolean;
+  onToggle?: (open: boolean) => void;
   children: React.ReactNode;
 }
 
 export const SiteDetailsAccordion: React.FC<SiteDetailsAccordionProps> = ({
+  id,
   title,
   subtitle,
   count,
   defaultOpen = false,
+  isOpen,
+  onToggle,
   children,
 }) => (
   <details
-    open={defaultOpen}
+    id={id}
+    open={isOpen !== undefined ? isOpen : defaultOpen}
+    onToggle={onToggle ? (e) => onToggle(e.currentTarget.open) : undefined}
     className="group rounded-[12px] border border-[var(--line)] bg-[var(--panel)]"
   >
     <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]">
