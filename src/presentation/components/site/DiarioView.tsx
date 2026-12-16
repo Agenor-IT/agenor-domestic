@@ -54,7 +54,12 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   const [inspectEntry, setInspectEntry] = useState<DomJournalEntryDTO | null>(null);
   const bookMeta = DIARIO_BOOKS.find((b) => b.id === book) ?? DIARIO_BOOKS[0];
   const periodInfo = useMemo(() => resolvePeriodRange(periodFilter), [periodFilter]);
-  const isUsdBook = book === 'bancos-usd' || book === 'tarjetas-usd' || book === 'egresos-usd';
+  const isUsdBook =
+    book === 'bancos-usd' ||
+    book === 'tarjetas-usd' ||
+    book === 'egresos-usd' ||
+    book === 'deudas-usd' ||
+    book === 'creditos-usd';
   const formatBookAmount = isUsdBook ? formatUsd : formatArs;
 
   const txById = useMemo(

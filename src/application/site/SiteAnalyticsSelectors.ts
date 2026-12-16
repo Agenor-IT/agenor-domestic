@@ -24,7 +24,9 @@ export type DiarioBookId =
   | 'egresos'
   | 'egresos-usd'
   | 'deudas'
-  | 'creditos';
+  | 'deudas-usd'
+  | 'creditos'
+  | 'creditos-usd';
 
 export const DIARIO_BOOKS: { id: DiarioBookId; label: string }[] = [
   { id: 'caja', label: 'Caja' },
@@ -36,7 +38,9 @@ export const DIARIO_BOOKS: { id: DiarioBookId; label: string }[] = [
   { id: 'egresos', label: 'Egresos' },
   { id: 'egresos-usd', label: 'Egresos en dólares' },
   { id: 'deudas', label: 'Deudas' },
+  { id: 'deudas-usd', label: 'Deudas en dólares' },
   { id: 'creditos', label: 'Créditos' },
+  { id: 'creditos-usd', label: 'Créditos en dólares' },
 ];
 
 export interface DomesticSiteDataset {
@@ -628,7 +632,7 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
   };
 }
 
-const CREDIT_NORMAL_BOOKS = new Set<DiarioBookId>(['tarjetas', 'tarjetas-usd', 'ingresos', 'deudas']);
+const CREDIT_NORMAL_BOOKS = new Set<DiarioBookId>(['tarjetas', 'tarjetas-usd', 'ingresos', 'deudas', 'deudas-usd']);
 
 export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId): LedgerRow[] {
   const accountById = new Map(data.accounts.map((a) => [a.id, a]));
@@ -648,17 +652,21 @@ export function selectDiarioRows(data: DomesticSiteDataset, book: DiarioBookId):
       case 'tarjetas':
         return code === '2.1.01.04' && !isUsdAccount(acc);
       case 'tarjetas-usd':
-        return (acc.kind === 'liability' || code.startsWith('2.1.01.04')) && isUsdAccount(acc);
+        return code === '2.1.01.05' || (code.startsWith('2.1.01.04') && isUsdAccount(acc));
       case 'ingresos':
-        return acc.kind === 'income';
+        return acc.kind === 'income' && !isUsdAccount(acc);
       case 'egresos':
         return acc.kind === 'expense' && !isUsdAccount(acc);
       case 'egresos-usd':
         return acc.kind === 'expense' && isUsdAccount(acc);
       case 'deudas':
-        return acc.kind === 'liability' && code !== '2.1.01.04' && code !== '2.1.01.05';
+        return acc.kind === 'liability' && code !== '2.1.01.04' && code !== '2.1.01.05' && !isUsdAccount(acc);
+      case 'deudas-usd':
+        return acc.kind === 'liability' && code !== '2.1.01.04' && code !== '2.1.01.05' && isUsdAccount(acc);
       case 'creditos':
-        return code.startsWith('1.1.03.');
+        return code.startsWith('1.1.03.') && !isUsdAccount(acc);
+      case 'creditos-usd':
+        return code.startsWith('1.1.03.') && isUsdAccount(acc);
     }
   };
 
