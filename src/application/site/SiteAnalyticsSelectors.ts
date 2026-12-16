@@ -112,7 +112,7 @@ function isUsdAccount(acc?: DomAccountDTO): boolean {
 
 export function parseUsdUnitsFromMemo(text?: string | null): number | null {
   if (!text) return null;
-  const match = /\bUSD[:\s]+([0-9]+(?:[.,][0-9]+)?)/i.exec(text);
+  const match = /(?:\bUSD[:\s]+|u\$s\s*)([0-9]+(?:[.,][0-9]+)?)/i.exec(text);
   if (!match) return null;
   const normalized = match[1].replace(',', '.');
   const parsed = Number(normalized);
