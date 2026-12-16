@@ -43,6 +43,15 @@ export const DIARIO_BOOKS: { id: DiarioBookId; label: string }[] = [
   { id: 'creditos-usd', label: 'Créditos en dólares' },
 ];
 
+export interface DomCardDTO {
+  id: string;
+  name: string;
+  closingDay: number;
+  dueDay: number;
+  creditLimit: number;
+  status: string;
+}
+
 export interface DomesticSiteDataset {
   accounts: DomAccountDTO[];
   transactions: TransactionItem[];
@@ -52,6 +61,7 @@ export interface DomesticSiteDataset {
   debts: Debt[];
   creditors: Creditor[];
   fixedAssets: DomFixedAssetDTO[];
+  cards?: DomCardDTO[];
   cashSnapshot: MonthlyCashSnapshot | null;
   periodFilter: PeriodFilterState;
   usdExchangeRate?: number;
@@ -259,9 +269,14 @@ export function selectResumenData(data: DomesticSiteDataset) {
   const cardFutureUnaccrued = data.accounts
     .filter((a) => a.code === '2.2.01.03')
     .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
-  const cardCreditLimit = (data.cashSnapshot?.cards ?? [])
-    .filter((c) => c.active !== false)
-    .reduce((s, c) => s + c.creditLimit.toAmount(), 0);
+  const cardCreditLimit =
+    data.cards && data.cards.length > 0
+      ? data.cards
+          .filter((c) => c.status === 'active')
+          .reduce((s, c) => s + (c.creditLimit || 0), 0)
+      : (data.cashSnapshot?.cards ?? [])
+          .filter((c) => c.active !== false)
+          .reduce((s, c) => s + (c.creditLimit ?? 0), 0);
   const cardAvailableCredit =
     cardCreditLimit > 0
       ? Math.max(0, cardCreditLimit - (cardDebt + cardFutureUnaccrued + cardDebtUsd * rate))
@@ -381,6 +396,8 @@ export function selectResumenData(data: DomesticSiteDataset) {
     ingresosPeriodo,
     gastosPeriodo,
     cuotasProximas,
+    totalDebtBalance,
+    cardFutureUnaccrued,
     cardDebtUsd,
     cardCreditLimit,
     cardAvailableCredit,

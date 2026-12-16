@@ -240,7 +240,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
 
         <button
           type="button"
-          onClick={() => onNavigate('diario/tarjetas')}
+          onClick={() => onNavigate('creditos')}
           className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
           <p className="text-xs font-medium text-[var(--muted)]">Disponible en Tarjeta</p>
@@ -278,7 +278,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
 
         <button
           type="button"
-          onClick={() => onNavigate('bienes-deudas')}
+          onClick={() => onNavigate('deudas')}
           className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
           <p className="text-xs font-medium text-[var(--muted)]">Deuda a Largo Plazo</p>
@@ -343,10 +343,10 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             <h2 className="text-base font-semibold text-[var(--text)]">Deudas</h2>
             <button
               type="button"
-              onClick={() => onNavigate('bienes-deudas')}
+              onClick={() => onNavigate('deudas')}
               className="text-xs font-medium text-[var(--navy)] hover:underline"
             >
-              Gestionar bienes y deudas
+              Gestionar deudas
             </button>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -467,7 +467,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             <h2 className="text-base font-semibold text-[var(--text)]">Patrimonio y liquidez</h2>
             <button
               type="button"
-              onClick={() => onNavigate('bienes-deudas')}
+              onClick={() => onNavigate('bienes')}
               className="text-xs font-medium text-[var(--navy)] hover:underline"
             >
               Gestionar bienes
@@ -502,10 +502,10 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             <h2 className="text-base font-semibold text-[var(--text)]">Acreedores</h2>
             <button
               type="button"
-              onClick={() => onNavigate('bienes-deudas')}
+              onClick={() => onNavigate('deudas')}
               className="text-xs font-medium text-[var(--navy)] hover:underline"
             >
-              Ver en Bienes y Deudas
+              Ver en Deudas
             </button>
           </div>
           <SiteSortableTable

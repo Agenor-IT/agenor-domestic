@@ -11,6 +11,8 @@ import {
   Moon,
   Wallet,
   Building2,
+  CreditCard,
+  Landmark,
   X,
   LogOut,
   Mic,
@@ -50,7 +52,9 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'historico', label: 'Histórico', icon: History },
   { id: 'presupuesto', label: 'Presupuesto', icon: Calculator },
   { id: 'presupuesto-vs-historico', label: 'Presupuesto vs. Histórico', icon: GitCompareArrows },
-  { id: 'bienes-deudas', label: 'Bienes y Deudas', icon: Building2 },
+  { id: 'bienes', label: 'Bienes', icon: Building2 },
+  { id: 'deudas', label: 'Deudas', icon: Landmark },
+  { id: 'creditos', label: 'Créditos y Líneas', icon: CreditCard },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({

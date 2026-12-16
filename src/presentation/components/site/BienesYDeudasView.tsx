@@ -32,6 +32,7 @@ interface BienesYDeudasViewProps {
   creditorRepo: CreditorRepository;
   accountingRepo: SupabaseDomAccountingRepository;
   onDataChanged: () => void;
+  sectionMode?: 'all' | 'bienes' | 'deudas';
 }
 
 const ASSET_TYPE_LABELS: Record<FixedAssetCategory, string> = {
@@ -64,6 +65,7 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
   creditorRepo,
   accountingRepo,
   onDataChanged,
+  sectionMode = 'all',
 }) => {
   const [assetFilter, setAssetFilter] = useState<'todos' | 'inmuebles' | 'vehiculos' | 'otros'>('todos');
   const [bannerError, setBannerError] = useState<string | null>(null);
@@ -505,26 +507,30 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
             Patrimonio y compromisos
           </p>
           <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
-            Bienes y Deudas
+            {sectionMode === 'bienes' ? 'Bienes' : sectionMode === 'deudas' ? 'Deudas' : 'Bienes y Deudas'}
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={openNewAssetModal}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#3b507a] bg-[#1b2437] px-3 py-1.5 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Agregar bien
-          </button>
-          <button
-            type="button"
-            onClick={openNewDebtModal}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Agregar deuda
-          </button>
+          {sectionMode !== 'deudas' && (
+            <button
+              type="button"
+              onClick={openNewAssetModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#3b507a] bg-[#1b2437] px-3 py-1.5 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Agregar bien
+            </button>
+          )}
+          {sectionMode !== 'bienes' && (
+            <button
+              type="button"
+              onClick={openNewDebtModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Agregar deuda
+            </button>
+          )}
         </div>
       </header>
 
@@ -569,8 +575,8 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
         </div>
       </section>
 
-      {/* Sección 1: Mis Bienes */}
-      <section className="space-y-3">
+      {sectionMode !== 'deudas' && (
+        <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-[var(--text)]">
             Mis Bienes (Inmuebles, Vehículos y Muebles)
@@ -612,8 +618,9 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
           emptyMessage="Todavía no cargaste inmuebles, vehículos ni muebles. Usá '+ Agregar bien'."
         />
       </section>
+      )}
 
-      {/* Sección 2: Mis Deudas */}
+      {sectionMode !== 'bienes' && (
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-[var(--text)]">
@@ -635,6 +642,7 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
           emptyMessage="Sin deudas registradas. Usá '+ Agregar deuda' si querés seguir cuotas o préstamos."
         />
       </section>
+      )}
 
       {/* Modal: Agregar / Editar Bien */}
       {assetModalOpen && (

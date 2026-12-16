@@ -21,6 +21,7 @@ const PresupuestoView = React.lazy(() => import('./presentation/components/site/
 const PresupuestoVsHistoricoView = React.lazy(() => import('./presentation/components/site/PresupuestoVsHistoricoView').then(m => ({ default: m.PresupuestoVsHistoricoView })));
 const DiarioView = React.lazy(() => import('./presentation/components/site/DiarioView').then(m => ({ default: m.DiarioView })));
 const BienesYDeudasView = React.lazy(() => import('./presentation/components/site/BienesYDeudasView').then(m => ({ default: m.BienesYDeudasView })));
+const CreditosView = React.lazy(() => import('./presentation/components/site/CreditosView').then(m => ({ default: m.CreditosView })));
 const MonthlyCashPanel = React.lazy(() => import('./presentation/components/MonthlyCashPanel').then(m => ({ default: m.MonthlyCashPanel })));
 const ExpensesPanel = React.lazy(() => import('./presentation/components/ExpensesPanel').then(m => ({ default: m.ExpensesPanel })));
 const VenturesPanel = React.lazy(() => import('./presentation/components/VenturesPanel').then(m => ({ default: m.VenturesPanel })));
@@ -73,14 +74,14 @@ export const App: React.FC = () => {
       setCurrentTab('presupuesto-editor');
     } else if (
       tab === 'bienes-deudas' ||
-      tab === 'deudas' ||
-      tab === 'acreedores' ||
       tab === 'patrimonio' ||
       tab === 'bienes_uso' ||
       tab === 'bienes_cambio' ||
       tab === 'productos_consumo'
     ) {
-      setCurrentTab('bienes-deudas');
+      setCurrentTab('bienes');
+    } else if (tab === 'acreedores') {
+      setCurrentTab('deudas');
     } else {
       setCurrentTab(tab);
     }
@@ -161,6 +162,25 @@ export const App: React.FC = () => {
     queryKey: ['domestic', 'fixed-assets', personaPadreId],
     queryFn: () => fixedAssetRepo.getFixedAssets(personaPadreId),
   });
+  const cardsQuery = useQuery({
+    queryKey: ['domestic', 'cards', personaPadreId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('dom_cards')
+        .select('id, name, closing_day, due_day, credit_limit, status')
+        .eq('persona_padre_id', personaPadreId)
+        .order('name', { ascending: true });
+      if (error) return [];
+      return (data || []).map((c: any) => ({
+        id: String(c.id),
+        name: String(c.name),
+        closingDay: Number(c.closing_day || 27),
+        dueDay: Number(c.due_day || 10),
+        creditLimit: Number(c.credit_limit || 0),
+        status: String(c.status || 'active'),
+      }));
+    },
+  });
   const cashSnapshotQuery = useQuery({
     queryKey: ['domestic', 'cash-snapshot', personaPadreId],
     queryFn: () => monthlyCashRepo.getSnapshot(personaPadreId),
@@ -192,6 +212,7 @@ export const App: React.FC = () => {
     debts: debtsQuery.data ?? [],
     creditors: creditorsQuery.data ?? [],
     fixedAssets: fixedAssetsQuery.data ?? [],
+    cards: cardsQuery.data ?? [],
     cashSnapshot: cashSnapshotQuery.data ?? null,
     periodFilter,
     usdExchangeRate,
@@ -204,6 +225,7 @@ export const App: React.FC = () => {
     debtsQuery.data,
     creditorsQuery.data,
     fixedAssetsQuery.data,
+    cardsQuery.data,
     cashSnapshotQuery.data,
     periodFilter,
     usdExchangeRate,
@@ -805,7 +827,7 @@ export const App: React.FC = () => {
               onApplyPeriod={setPeriodFilter}
             />
           )}
-          {currentTab === 'bienes-deudas' && (
+          {(currentTab === 'bienes' || currentTab === 'deudas' || currentTab === 'bienes-deudas') && (
             <BienesYDeudasView
               personaPadreId={personaPadreId}
               accounts={dbAccounts}
@@ -817,6 +839,22 @@ export const App: React.FC = () => {
               debtRepo={debtRepo}
               creditorRepo={creditorRepo}
               accountingRepo={accountingRepo}
+              onDataChanged={invalidateAllDomesticQueries}
+              sectionMode={currentTab === 'deudas' ? 'deudas' : 'bienes'}
+            />
+          )}
+          {currentTab === 'creditos' && (
+            <CreditosView
+              personaPadreId={personaPadreId}
+              cards={cardsQuery.data ?? []}
+              cardDebtArs={cardDebtBalance ?? 0}
+              cardDebtUsd={
+                dbAccounts.find((a) => a.code === '2.1.01.05')?.currentBalance ?? 0
+              }
+              cardFutureUnaccrued={
+                dbAccounts.find((a) => a.code === '2.2.01.03')?.currentBalance ?? 0
+              }
+              usdExchangeRate={usdExchangeRate}
               onDataChanged={invalidateAllDomesticQueries}
             />
           )}

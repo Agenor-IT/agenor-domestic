@@ -2,7 +2,7 @@ import { Money } from '../shared/Money';
 import { DomExpenseDTO } from '../expenses/DomExpense';
 
 export const MONTHLY_CASH_PLAN_VERSION = 'monthly_cashflow_v1';
-export interface PlannedCard { id: string; name: string; closingDay: number; dueDay: number; active?: boolean }
+export interface PlannedCard { id: string; name: string; closingDay: number; dueDay: number; creditLimit?: number; active?: boolean }
 export interface CardCashPlan {
   id: string; cardId: string; month: string; dueDate: string; closingDate: string | null;
   source: 'statement' | 'estimate'; total: number; minimum: number | null;
