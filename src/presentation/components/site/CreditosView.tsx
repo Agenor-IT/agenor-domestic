@@ -42,6 +42,12 @@ export const CreditosView: React.FC<CreditosViewProps> = ({
   const totalUsed = cardDebtArs + cardFutureUnaccrued + cardDebtUsd * usdExchangeRate;
   const totalAvailable = totalLimit > 0 ? Math.max(0, totalLimit - totalUsed) : 0;
 
+  const getRowAvailable = (c: DomCardDTO): number | null => {
+    if (c.status !== 'active') return null;
+    if (activeCards.length === 1) return totalAvailable;
+    return totalLimit > 0 ? Math.max(0, c.creditLimit - totalUsed * (c.creditLimit / totalLimit)) : 0;
+  };
+
   const openNew = () => {
     setEditing(null);
     setName('');
@@ -170,6 +176,17 @@ export const CreditosView: React.FC<CreditosViewProps> = ({
       render: (c) => <span className="font-semibold tabular-nums">{formatArs(c.creditLimit)}</span>,
     },
     {
+      key: 'available',
+      label: 'Disponible Actual',
+      align: 'right',
+      sortValue: (c) => getRowAvailable(c) ?? -1,
+      render: (c) => {
+        const avail = getRowAvailable(c);
+        if (avail === null) return <span className="text-[var(--muted)]">—</span>;
+        return <span className="font-semibold tabular-nums text-[var(--green)]">{formatArs(avail)}</span>;
+      },
+    },
+    {
       key: 'status',
       label: 'Estado',
       sortValue: (c) => c.status,
@@ -258,7 +275,7 @@ export const CreditosView: React.FC<CreditosViewProps> = ({
             {formatArs(totalUsed)}
           </p>
           <p className="mt-1 text-xs text-[var(--muted)] tabular-nums">
-            Resumen ({formatArs(cardDebtArs)}) + cuotas ({formatArs(cardFutureUnaccrued)}) + {formatUsd(cardDebtUsd)}
+            Resumen ({formatArs(cardDebtArs)}) + cuotas ({formatArs(cardFutureUnaccrued)}) + {formatUsd(cardDebtUsd)} (TC {formatArs(usdExchangeRate)})
           </p>
         </div>
 
