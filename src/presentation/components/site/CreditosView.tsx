@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { CreditCard, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { supabase } from '../../../infrastructure/supabaseClient';
 import type { DomCardDTO } from '../../../application/site/SiteAnalyticsSelectors';
+import { confirmDomesticAction } from '../DomesticConfirmation';
 import { SiteColumn, SiteSortableTable, formatArs, formatUsd } from './SitePrimitives';
 
 interface CreditosViewProps {
@@ -106,17 +107,32 @@ export const CreditosView: React.FC<CreditosViewProps> = ({
   };
 
   const handleDelete = async (card: DomCardDTO) => {
-    if (!confirm(`¿Desactivar/eliminar "${card.name}"?`)) return;
+    const ok = await confirmDomesticAction(`¿Eliminar la tarjeta o línea "${card.name}"?`);
+    if (!ok) return;
+    setError(null);
     try {
       const { error: delErr } = await supabase
         .from('dom_cards')
         .delete()
         .eq('id', card.id)
         .eq('persona_padre_id', personaPadreId);
-      if (delErr) throw delErr;
+      if (delErr) {
+        if (delErr.code === '23503') {
+          const { error: inactErr } = await supabase
+            .from('dom_cards')
+            .update({ status: 'inactive' })
+            .eq('id', card.id)
+            .eq('persona_padre_id', personaPadreId);
+          if (inactErr) throw inactErr;
+          setError(`"${card.name}" tiene resúmenes o compras vinculadas, por lo que pasó a estado Inactiva.`);
+          onDataChanged();
+          return;
+        }
+        throw delErr;
+      }
       onDataChanged();
     } catch (err: any) {
-      setError(err?.message || 'No se pudo eliminar.');
+      setError(err?.message || 'No se pudo eliminar la tarjeta o línea.');
     }
   };
 
