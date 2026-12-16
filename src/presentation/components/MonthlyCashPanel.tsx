@@ -34,12 +34,6 @@ const btnRowCls =
 const labelCls = 'block space-y-1.5 text-xs font-medium text-[var(--muted)]';
 
 const money = (value: number) => Money.fromAmount(value).toFormattedString();
-const monthLabel = (month: string) =>
-  new Intl.DateTimeFormat('es-AR', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(month + '-01T12:00:00Z'));
 const shortMonthLabel = (month: string) =>
   new Intl.DateTimeFormat('es-AR', {
     month: 'short',
