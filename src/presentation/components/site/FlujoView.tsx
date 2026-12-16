@@ -271,18 +271,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
               {usdRows.map((row) => (
                 <tr key={row.label} className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]">
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap text-[var(--text)]">
-                    {row.detailKey ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectConcept(row.detailKey!)}
-                        title="Hacer clic para abrir el detalle abajo"
-                        className="text-left font-medium text-[var(--navy)] hover:underline"
-                      >
-                        {row.label}
-                      </button>
-                    ) : (
-                      row.label
-                    )}
+                    {row.label}
                   </td>
                   {row.values.map((val, idx) => (
                     <td key={flow.months[idx]} className="px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap text-[var(--text)]">

@@ -853,7 +853,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   const otrosPagosDetail: FlowDetailRow[] = (data.cashSnapshot?.bills ?? [])
     .map((b, i) => ({
       id: `fc-bill-${b.id ?? i}`,
-      label: b.description || b.category || 'Factura programada',
+      label: b.description || 'Factura programada',
       sublabel: `Vto. ${b.dueDate ?? b.date}`,
       values: months.map((ym) =>
         (b.dueDate ?? b.date).slice(0, 7) === ym ? -pendingBillAmount(b).toAmount() : 0
