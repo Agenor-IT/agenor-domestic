@@ -16,6 +16,7 @@ interface FlujoProyectadoPanelProps {
 const DEFAULT_BNA_PRINCIPAL = 19655000;
 const DEFAULT_BNA_MONTHS = 120;
 const DEFAULT_BNA_TNA = 14;
+const DEFAULT_HIP_MONTHLY = 350000;
 const DEFAULT_SGR_MONTHS = 6;
 const DEFAULT_SGR_INSTALLMENT = 157103.37;
 const DEFAULT_SGR_CURRENT = 130000;
@@ -25,14 +26,6 @@ function calcFrenchPmt(tnaPct: number, months: number, principal: number): numbe
   const r = tnaPct / 100 / 12;
   if (r === 0) return principal / months;
   return (principal * (r * Math.pow(1 + r, months))) / (Math.pow(1 + r, months) - 1);
-}
-
-function resolveEscalonadoHipDue(idx: number, isPartial: boolean): number {
-  if (isPartial) return 0;
-  if (idx === 1) return 126000;
-  if (idx >= 2 && idx <= 4) return 726000;
-  if (idx >= 5 && idx <= 9) return 600000;
-  return 305000;
 }
 
 export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
@@ -52,7 +45,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
     const cols = flow.arsCols.map((col, idx) => {
       const isPartial = idx === 0 && col.ym === startYm;
       const bnaDue = isPartial ? 0 : bnaInstallment;
-      const hipDue = resolveEscalonadoHipDue(idx, isPartial);
+      const hipDue = isPartial ? 0 : DEFAULT_HIP_MONTHLY;
       const sgrDue = isPartial || idx > DEFAULT_SGR_MONTHS ? 0 : DEFAULT_SGR_INSTALLMENT;
       const sgrCurrentDue = isPartial ? 0 : DEFAULT_SGR_CURRENT;
       const cardUsdArs =
@@ -126,8 +119,8 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         key: 'cobros',
         label: 'Cobros proyectados',
         book: 'ingresos' as DiarioBookId,
-        sourceTab: 'presupuesto-editor',
-        sourceTabLabel: 'Editar ingresos',
+        sourceTab: 'presupuesto-ingresos',
+        sourceTabLabel: 'Ir a Estructura de Ingresos',
         values: simulation.cols.map((c) => c.cobros),
         positive: true,
         negative: false,
@@ -139,8 +132,8 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         key: 'pagosEfectivo',
         label: 'Pagos operativos (efectivo y transferencia)',
         book: 'egresos' as DiarioBookId,
-        sourceTab: 'presupuesto-editor',
-        sourceTabLabel: 'Editar presupuesto',
+        sourceTab: 'presupuesto-egresos',
+        sourceTabLabel: 'Ir a Estructura de Egresos',
         values: simulation.cols.map((c) => -c.pagosEfectivo),
         positive: false,
         negative: true,
@@ -265,7 +258,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
       {
         id: 'sim-hip',
-        label: 'Banco Hipotecario / Procrear (plan escalonado)',
+        label: 'Banco Hipotecario / Procrear (tope $ 350.000/mes)',
         values: simulation.cols.map((c) => -c.hipDue),
       },
       {

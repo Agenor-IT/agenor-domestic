@@ -197,7 +197,8 @@ function resolveVentureProjectedAmount(v: DomVentureDTO, ym: string, transaction
       latestAmount = tx.amount;
     }
   }
-  return latestAmount !== null ? latestAmount : getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym);
+  const configured = getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym);
+  return latestAmount !== null ? Math.max(latestAmount, configured) : configured;
 }
 
 function matchesExpenseTx(e: DomExpenseDTO, tx: TransactionItem): boolean {

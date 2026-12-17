@@ -66,6 +66,7 @@ export const App: React.FC = () => {
     createDefaultPeriodFilter(undefined, 'todos')
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [budgetEditorSection, setBudgetEditorSection] = useState<'egresos' | 'ingresos'>('egresos');
   const [drilldownReq, setDrilldownReq] = useState<SourceDrilldownRequest | null>(null);
   const [diarioPresetFilter, setDiarioPresetFilter] = useState<{
     book: DiarioBookId;
@@ -82,7 +83,13 @@ export const App: React.FC = () => {
       nextTab = 'diario/egresos';
     } else if (tab === 'planificador' || tab === 'tarjetas' || tab === 'atrasos' || tab === 'vencimientos') {
       nextTab = 'planificador';
-    } else if (tab === 'presupuesto-editor' || tab === 'egresos' || tab === 'fuentes_ingresos') {
+    } else if (tab === 'presupuesto-ingresos' || tab === 'fuentes_ingresos') {
+      setBudgetEditorSection('ingresos');
+      nextTab = 'presupuesto-editor';
+    } else if (tab === 'presupuesto-egresos' || tab === 'egresos') {
+      setBudgetEditorSection('egresos');
+      nextTab = 'presupuesto-editor';
+    } else if (tab === 'presupuesto-editor') {
       nextTab = 'presupuesto-editor';
     } else if (
       tab === 'bienes-deudas' ||
@@ -1005,12 +1012,39 @@ export const App: React.FC = () => {
                 >
                   ← Volver a Presupuesto
                 </button>
+                <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--panel)] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setBudgetEditorSection('egresos')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      budgetEditorSection === 'egresos'
+                        ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                        : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    Estructura de Egresos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBudgetEditorSection('ingresos')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      budgetEditorSection === 'ingresos'
+                        ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                        : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    Estructura de Ingresos
+                  </button>
+                </div>
               </div>
-              <ExpensesPanel
-                onExpensesChange={invalidateAllDomesticQueries}
-                onQuickPayExpense={handleQuickPayExpense}
-              />
-              <VenturesPanel key={personaPadreId} />
+              {budgetEditorSection === 'egresos' ? (
+                <ExpensesPanel
+                  onExpensesChange={invalidateAllDomesticQueries}
+                  onQuickPayExpense={handleQuickPayExpense}
+                />
+              ) : (
+                <VenturesPanel key={personaPadreId} />
+              )}
             </div>
           )}
           </Suspense>

@@ -195,13 +195,22 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
             Presupuesto mensual
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={onOpenBudgetEditor}
-          className="rounded-lg border border-[#40506a] bg-[#283b55] px-3.5 py-2 text-xs font-medium text-[#f1f5fd] hover:bg-[#314663]"
-        >
-          Editar ingresos y egresos presupuestados
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => (onNavigateTab ? onNavigateTab('presupuesto-ingresos') : onOpenBudgetEditor())}
+            className="rounded-lg border border-[#3b507a] bg-[#1b2437] px-3.5 py-2 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
+          >
+            Estructura de Ingresos
+          </button>
+          <button
+            type="button"
+            onClick={() => (onNavigateTab ? onNavigateTab('presupuesto-egresos') : onOpenBudgetEditor())}
+            className="rounded-lg border border-[#40506a] bg-[#283b55] px-3.5 py-2 text-xs font-medium text-[#f1f5fd] hover:bg-[#314663]"
+          >
+            Estructura de Egresos
+          </button>
+        </div>
       </header>
 
       <PeriodFilterBar
@@ -243,8 +252,12 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                 <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap font-medium text-[var(--text)]">
                   <button
                     type="button"
-                    onClick={onOpenBudgetEditor}
-                    title="Editar ingresos y egresos presupuestados"
+                    onClick={() => {
+                      const targetTab = row.itemKind === 'income' ? 'presupuesto-ingresos' : 'presupuesto-egresos';
+                      if (onNavigateTab) onNavigateTab(targetTab);
+                      else onOpenBudgetEditor();
+                    }}
+                    title={row.itemKind === 'income' ? 'Ir a Estructura de Ingresos' : 'Ir a Estructura de Egresos'}
                     className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                   >
                     {row.label}
@@ -252,6 +265,9 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                 </td>
                 {row.values.map((val, i) => {
                   const ym = comparison.months[i];
+                  const targetTab = row.itemKind === 'income' ? 'presupuesto-ingresos' : 'presupuesto-egresos';
+                  const targetLabel =
+                    row.itemKind === 'income' ? 'Ir a Estructura de Ingresos' : 'Ir a Estructura de Egresos';
                   return (
                     <td
                       key={ym}
@@ -265,8 +281,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                             book: row.book,
                             month: ym,
                             onlyTax: row.onlyTax,
-                            sourceTab: 'presupuesto-editor',
-                            sourceTabLabel: 'Editar presupuesto',
+                            sourceTab: targetTab,
+                            sourceTabLabel: targetLabel,
                             sourceKindLabel: 'Ítems del presupuesto mensual',
                             items: selectBudgetCellItems(dataset, {
                               kind: row.itemKind,
@@ -309,8 +325,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
                     <button
                       type="button"
-                      onClick={onOpenBudgetEditor}
-                      title="Editar egresos presupuestados"
+                      onClick={() => (onNavigateTab ? onNavigateTab('presupuesto-egresos') : onOpenBudgetEditor())}
+                      title="Ir a Estructura de Egresos"
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {row.label}
@@ -328,8 +344,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                               subtitle: formatMonthLabel(ym, 'long'),
                               book: 'egresos-usd',
                               month: ym,
-                              sourceTab: 'presupuesto-editor',
-                              sourceTabLabel: 'Editar presupuesto',
+                              sourceTab: 'presupuesto-egresos',
+                              sourceTabLabel: 'Ir a Estructura de Egresos',
                               sourceKindLabel: 'Presupuesto USD',
                               currency: 'USD',
                               items: selectBudgetCellItems(dataset, {
@@ -373,8 +389,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
                     <button
                       type="button"
-                      onClick={onOpenBudgetEditor}
-                      title="Editar fuentes de ingreso del presupuesto"
+                      onClick={() => (onNavigateTab ? onNavigateTab('presupuesto-ingresos') : onOpenBudgetEditor())}
+                      title="Ir a Estructura de Ingresos"
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {cat}
@@ -391,8 +407,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                             book: 'ingresos',
                             month: ym,
                             category: cat,
-                            sourceTab: 'presupuesto-editor',
-                            sourceTabLabel: 'Editar presupuesto',
+                            sourceTab: 'presupuesto-ingresos',
+                            sourceTabLabel: 'Ir a Estructura de Ingresos',
                             sourceKindLabel: 'Ingresos presupuestados',
                             items: selectBudgetCellItems(dataset, {
                               kind: 'income',
@@ -437,8 +453,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                   const book: DiarioBookId = isDebt ? 'deudas' : isUsd ? 'egresos-usd' : 'egresos';
                   const search = isDebt ? cat.replace('Deuda · ', '') : undefined;
                   const category = isDebt || isUsd ? undefined : cat;
-                  const sourceTab = isDebt ? 'deudas' : 'presupuesto-editor';
-                  const sourceTabLabel = isDebt ? 'Ir a Deudas' : 'Editar presupuesto';
+                  const sourceTab = isDebt ? 'deudas' : 'presupuesto-egresos';
+                  const sourceTabLabel = isDebt ? 'Ir a Deudas' : 'Ir a Estructura de Egresos';
                   return (
                   <tr key={cat} className="border-b border-[var(--line)] last:border-b-0">
                     <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
@@ -446,9 +462,10 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                         type="button"
                         onClick={() => {
                           if (isDebt) onNavigateTab?.('deudas');
+                          else if (onNavigateTab) onNavigateTab('presupuesto-egresos');
                           else onOpenBudgetEditor();
                         }}
-                        title={isDebt ? 'Ir a Deudas' : 'Editar egresos del presupuesto'}
+                        title={isDebt ? 'Ir a Deudas' : 'Ir a Estructura de Egresos'}
                         className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                       >
                         {cat}

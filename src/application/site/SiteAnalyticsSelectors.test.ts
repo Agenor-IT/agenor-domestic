@@ -454,4 +454,63 @@ describe('SiteAnalyticsSelectors', () => {
     expect(almRow?.values[0]).toBe(-38000);
     expect(almRow?.subItems).toHaveLength(2);
   });
+
+  it('uses the higher of latest actual collection or updated venture baseMonthlyAmount for future projections', () => {
+    const ds: DomesticSiteDataset = {
+      ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      ventures: [
+        {
+          id: '505',
+          personaPadreId: 1,
+          clientName: 'EZEQUIEL URQUIZA',
+          projectName: 'Licencia mensual',
+          category: 'Servicios',
+          incomeType: 'fijo',
+          defaultPaymentMethod: 'cash',
+          baseMonthlyAmount: 170000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+        {
+          id: '501',
+          personaPadreId: 1,
+          clientName: 'Inquilino Residencial',
+          projectName: 'Alquiler',
+          category: 'Alquileres',
+          incomeType: 'fijo',
+          defaultPaymentMethod: 'cash',
+          baseMonthlyAmount: 450000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+      ],
+      transactions: [
+        {
+          id: 'tx-urq',
+          description: '[INGRESO] Cobro Ezequiel Urquiza',
+          amount: 131000,
+          direction: 'income',
+          paymentMethod: 'C.A. Naranja',
+          occurredOn: '2026-12-10',
+          counterparty: 'Ezequiel Urquiza',
+          operationType: 'venta',
+        },
+        {
+          id: 'tx-alq',
+          description: '[INGRESO] Cobro alquiler',
+          amount: 558000,
+          direction: 'income',
+          paymentMethod: 'C.A. Naranja',
+          occurredOn: '2026-12-04',
+          counterparty: 'Inquilino',
+          operationType: 'venta',
+        },
+      ],
+    };
+
+    const flow = selectFlowProjection(ds, '2026-12', ['2026-12', '2027-01']);
+    // 2026-12 already collected both; 2027-01 takes max(131k, 170k) + max(558k, 450k) = 728k
+    expect(flow.arsCols[0].cobros).toBe(0);
+    expect(flow.arsCols[1].cobros).toBe(728000);
+  });
 });
