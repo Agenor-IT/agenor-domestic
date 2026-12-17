@@ -178,13 +178,12 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, 
         orderDir: sortDirection
       });
       setPaginatedData(res);
-      onExpensesChange?.();
     } catch (err) {
       console.error('Error al cargar egresos paginados:', err);
     } finally {
       setLoading(false);
     }
-  }, [repository, personaPadreId, currentPage, pageSize, debouncedSearch, activeSourceTab, selectedExpenseType, selectedStatus, sortField, sortDirection, onExpensesChange]);
+  }, [repository, personaPadreId, currentPage, pageSize, debouncedSearch, activeSourceTab, selectedExpenseType, selectedStatus, sortField, sortDirection]);
 
   useEffect(() => {
     loadData();
@@ -386,6 +385,7 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, 
         notes: receiptNotes
       });
       await loadReceipts();
+      onExpensesChange?.();
       setCurrentPage(1);
       setIsReceiptModalOpen(false);
       setFeedback({
@@ -403,6 +403,7 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, 
     try {
       await receiptRepository.delete(receipt.id, receipt.personaPadreId);
       await loadReceipts();
+      onExpensesChange?.();
       setCurrentPage(1);
       setFeedback({ text: 'Comprobante eliminado.', type: 'success' });
     } catch {
@@ -517,6 +518,7 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, 
       await loadData();
       await loadAllExpenses();
       setAllExpenses(current => [savedExpense, ...current.filter(item => item.id !== savedExpense.id)]);
+      onExpensesChange?.();
     } catch (err) {
       setFeedback({ text: 'Error al guardar el egreso.', type: 'error' });
     } finally {
@@ -536,6 +538,7 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, 
       setFeedback({ text: 'Registro eliminado correctamente.', type: 'success' });
       await loadData();
       await loadAllExpenses();
+      onExpensesChange?.();
     } catch (err) {
       setFeedback({ text: 'Error al eliminar el registro.', type: 'error' });
     }
@@ -556,6 +559,7 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, 
       });
       await loadData();
       await loadAllExpenses();
+      onExpensesChange?.();
     } catch (err) {
       setFeedback({ text: 'Error al cambiar estado del egreso.', type: 'error' });
     }

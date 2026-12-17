@@ -30,6 +30,10 @@ import { domesticVentureRepository as repository, useDomesticVentures } from '..
 import { DomVentureDTO, DomVenture, IncomeSourceType, IncomeNatureType } from '../../domain/ventures/DomVenture';
 import { Money } from '../../domain/shared/Money';
 import { INITIAL_MONTHS } from '../../domain/shared/initialSeedData';
+import { argentinaDate } from '../../domain/shared/argentinaDate';
+import { formatDateShort } from '../../domain/shared/PeriodFilter';
+import type { TransactionItem } from './TransactionsPanel';
+import { resolveVentureLatestCollection, resolveVentureProjectedAmount } from '../../application/site/SiteAnalyticsSelectors';
 
 const SOURCE_TYPES: { id: IncomeSourceType; label: string; icon: any }[] = [
   { id: 'emprendimiento', label: 'Emprendimiento', icon: Briefcase },
@@ -49,7 +53,12 @@ const CATEGORIES = [
   'Otro'
 ];
 
-export const VenturesPanel: React.FC = () => {
+interface VenturesPanelProps {
+  transactions?: TransactionItem[];
+  onVenturesChange?: () => void;
+}
+
+export const VenturesPanel: React.FC<VenturesPanelProps> = ({ transactions = [], onVenturesChange }) => {
   const { personaPadreId } = useDomesticAccess();
   const query = useDomesticVentures(personaPadreId);
   const loading = query.isPending;
@@ -105,6 +114,18 @@ export const VenturesPanel: React.FC = () => {
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   const domainVentures = useMemo(() => (query.data ?? []).map(v => new DomVenture(v)), [query.data]);
+  const currentYm = argentinaDate().slice(0, 7);
+
+  const collectionInfoById = useMemo(() => {
+    const map = new Map<string, { latest: { amount: number; date: string } | null; projected: number }>();
+    domainVentures.forEach(venture => {
+      map.set(venture.id, {
+        latest: resolveVentureLatestCollection(venture.dto, transactions),
+        projected: resolveVentureProjectedAmount(venture.dto, currentYm, transactions),
+      });
+    });
+    return map;
+  }, [domainVentures, transactions, currentYm]);
 
   // KPIs
   const sourceCounts = useMemo(() => {
@@ -128,20 +149,20 @@ export const VenturesPanel: React.FC = () => {
   const totalBusinessMonthly = useMemo(() => {
     return domainVentures
       .filter(v => v.status === 'activo' && v.sourceType === 'emprendimiento')
-      .reduce((sum, v) => sum + v.baseMonthlyAmount, 0);
-  }, [domainVentures]);
+      .reduce((sum, v) => sum + (collectionInfoById.get(v.id)?.projected ?? v.baseMonthlyAmount), 0);
+  }, [domainVentures, collectionInfoById]);
 
   const totalRentMonthly = useMemo(() => {
     return domainVentures
       .filter(v => v.status === 'activo' && v.sourceType === 'alquiler')
-      .reduce((sum, v) => sum + v.baseMonthlyAmount, 0);
-  }, [domainVentures]);
+      .reduce((sum, v) => sum + (collectionInfoById.get(v.id)?.projected ?? v.baseMonthlyAmount), 0);
+  }, [domainVentures, collectionInfoById]);
 
   const totalExtraMonthly = useMemo(() => {
     return domainVentures
       .filter(v => v.status === 'activo' && v.sourceType === 'extraordinario')
-      .reduce((sum, v) => sum + v.baseMonthlyAmount, 0);
-  }, [domainVentures]);
+      .reduce((sum, v) => sum + (collectionInfoById.get(v.id)?.projected ?? v.baseMonthlyAmount), 0);
+  }, [domainVentures, collectionInfoById]);
 
   const totalMonthlyAll = useMemo(() => {
     return totalBusinessMonthly + totalRentMonthly + totalExtraMonthly;
@@ -258,6 +279,7 @@ export const VenturesPanel: React.FC = () => {
       setFeedback({ text: `Ingreso ${modalMode === 'nuevo' ? 'registrado' : 'actualizado'} correctamente.`, type: 'success' });
       setIsModalOpen(false);
       await query.refetch();
+      onVenturesChange?.();
     } catch (err) {
       setFeedback({ text: 'Error al guardar la fuente de ingreso.', type: 'error' });
     } finally {
@@ -272,6 +294,7 @@ export const VenturesPanel: React.FC = () => {
       await repository.deleteVenture(id, personaPadreId);
       setFeedback({ text: 'Registro eliminado correctamente.', type: 'success' });
       await query.refetch();
+      onVenturesChange?.();
     } catch (err) {
       setFeedback({ text: 'Error al eliminar el registro.', type: 'error' });
     }
@@ -283,12 +306,13 @@ export const VenturesPanel: React.FC = () => {
       await repository.saveVenture({
         ...v,
         status: nextStatus
-      }, 1);
+      }, personaPadreId);
       setFeedback({
         text: `Fuente "${v.clientName}" ${nextStatus === 'activo' ? 'activada' : 'desactivada'} correctamente.`,
         type: 'success'
       });
       await query.refetch();
+      onVenturesChange?.();
     } catch (err) {
       setFeedback({ text: 'Error al cambiar estado de la fuente.', type: 'error' });
     }
@@ -329,11 +353,12 @@ export const VenturesPanel: React.FC = () => {
           ...selectedVentureForGrid,
           monthlyProjections: tempGridProjections
         },
-        1
+        personaPadreId
       );
       setIsProjectionGridOpen(false);
       setFeedback({ text: 'Proyección mensual actualizada.', type: 'success' });
       await query.refetch();
+      onVenturesChange?.();
     } catch (err) {
       setFeedback({ text: 'Error al actualizar proyecciones.', type: 'error' });
     } finally {
@@ -584,10 +609,15 @@ export const VenturesPanel: React.FC = () => {
                       <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
                     </button>
                     <div className="shrink-0 text-right">
-                      <span className="block text-[10px] font-semibold uppercase text-gray-500 dark:text-gray-400">Base mensual</span>
+                      <span className="block text-[10px] font-semibold uppercase text-gray-500 dark:text-gray-400">Proyección mensual</span>
                       <span className="block text-sm font-black text-emerald-600 dark:text-emerald-400 table-cell-num">
-                        {Money.fromAmount(item.baseMonthlyAmount).toFormattedString()}
+                        {Money.fromAmount(collectionInfoById.get(item.id)?.projected ?? item.baseMonthlyAmount).toFormattedString()}
                       </span>
+                      {collectionInfoById.get(item.id)?.latest && (
+                        <span className="block text-[10px] text-gray-500 dark:text-gray-400">
+                          Últ. cobro: {Money.fromAmount(collectionInfoById.get(item.id)!.latest!.amount).toFormattedString()}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2 border-t border-gray-100 pt-1.5 dark:border-gray-800">
@@ -632,7 +662,8 @@ export const VenturesPanel: React.FC = () => {
                     <th className="py-3.5 px-4">Modalidad</th>
                     <th className="py-3.5 px-4">Estado</th>
                     <th className="py-3.5 px-4 text-right">Monto Base Mensual</th>
-                    <th className="py-3.5 px-4 text-right">Proyección Ago-26</th>
+                    <th className="py-3.5 px-4 text-right">Último cobro real</th>
+                    <th className="py-3.5 px-4 text-right">Proyección mensual</th>
                     <th className="py-3.5 px-4 text-center">Acciones</th>
                   </tr>
                 </thead>
@@ -673,9 +704,32 @@ export const VenturesPanel: React.FC = () => {
                       <td data-label="Monto base mensual" data-mobile-hidden="true" className="py-3.5 px-4 text-right font-bold text-gray-900 dark:text-gray-100 table-cell-num text-sm">
                         {Money.fromAmount(item.baseMonthlyAmount).toFormattedString()}
                       </td>
-                      <td data-label="Proyección Ago-26" className="py-3.5 px-4 text-right font-black text-emerald-600 dark:text-emerald-400 table-cell-num text-sm">
-                        {Money.fromAmount(item.getProjectionForMonth('Ago-26')).toFormattedString()}
-                      </td>
+                      {(() => {
+                        const info = collectionInfoById.get(item.id);
+                        const latest = info?.latest ?? null;
+                        const projected = info?.projected ?? item.baseMonthlyAmount;
+                        return (
+                          <>
+                            <td data-label="Último cobro real" className="py-3.5 px-4 text-right table-cell-num">
+                              {latest ? (
+                                <div className="flex flex-col items-end">
+                                  <span className="font-bold text-gray-900 dark:text-gray-100">
+                                    {Money.fromAmount(latest.amount).toFormattedString()}
+                                  </span>
+                                  <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                                    {formatDateShort(latest.date)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-gray-400 dark:text-gray-500">Sin cobros</span>
+                              )}
+                            </td>
+                            <td data-label="Proyección mensual" className="py-3.5 px-4 text-right font-black text-emerald-600 dark:text-emerald-400 table-cell-num text-sm">
+                              {Money.fromAmount(projected).toFormattedString()}
+                            </td>
+                          </>
+                        );
+                      })()}
                       <td data-label="Acciones" className="py-3.5 px-4">
                         <div className="flex items-center justify-center gap-1.5">
                           <button
@@ -727,7 +781,7 @@ export const VenturesPanel: React.FC = () => {
                   ))}
                   {filteredVentures.length === 0 && !loading && (
                     <tr>
-                      <td colSpan={8} className="text-center py-12 text-gray-400 font-medium">
+                      <td colSpan={9} className="text-center py-12 text-gray-400 font-medium">
                         No se encontraron registros coincidentes con los filtros seleccionados.
                       </td>
                     </tr>

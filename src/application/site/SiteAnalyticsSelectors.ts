@@ -185,20 +185,29 @@ function matchesVentureTx(v: DomVentureDTO, tx: TransactionItem): boolean {
   return keyTokens.some((t) => haystack.includes(t));
 }
 
-function resolveVentureProjectedAmount(v: DomVentureDTO, ym: string, transactions: TransactionItem[]): number {
+export function resolveVentureLatestCollection(
+  v: DomVentureDTO,
+  transactions: TransactionItem[],
+  maxYm?: string
+): { amount: number; date: string } | null {
   let latestDate = '';
   let latestAmount: number | null = null;
   for (const tx of transactions) {
     const txYm = tx.occurredOn?.slice(0, 7);
-    if (!txYm || txYm > ym) continue;
+    if (!txYm || (maxYm && txYm > maxYm)) continue;
     if (!matchesVentureTx(v, tx)) continue;
     if (tx.occurredOn >= latestDate) {
       latestDate = tx.occurredOn;
       latestAmount = tx.amount;
     }
   }
+  return latestAmount !== null ? { amount: latestAmount, date: latestDate } : null;
+}
+
+export function resolveVentureProjectedAmount(v: DomVentureDTO, ym: string, transactions: TransactionItem[]): number {
+  const latest = resolveVentureLatestCollection(v, transactions, ym);
   const configured = getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym);
-  return latestAmount !== null ? Math.max(latestAmount, configured) : configured;
+  return latest !== null ? Math.max(latest.amount, configured) : configured;
 }
 
 function matchesExpenseTx(e: DomExpenseDTO, tx: TransactionItem): boolean {

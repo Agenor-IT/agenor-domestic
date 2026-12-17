@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense } from 'react';
 import { NAVIGATION_ITEMS, Sidebar } from './presentation/components/Sidebar';
 import { useDomesticVoice } from './presentation/hooks/useDomesticVoice';
 import { BottomNav } from './presentation/components/BottomNav';
@@ -273,7 +273,7 @@ export const App: React.FC = () => {
     usdExchangeRate,
   ]);
 
-  const refreshAccounts = () => {
+  const refreshAccounts = useCallback(() => {
     setAccountsLoading(true);
     accountingRepo.getAccounts(personaPadreId, true)
       .then(accs => {
@@ -285,9 +285,9 @@ export const App: React.FC = () => {
         setAccountsError('No se pudo cargar el plan de cuentas. Los saldos no están disponibles.');
       })
       .finally(() => setAccountsLoading(false));
-  };
+  }, [accountingRepo, personaPadreId]);
 
-  const reloadTransactions = () => {
+  const reloadTransactions = useCallback(() => {
     transactionRepo.getTransactionsByTenant(personaPadreId)
       .then(data => {
           const mapped: TransactionItem[] = data.map(item => ({
@@ -310,19 +310,20 @@ export const App: React.FC = () => {
             billScheduleRevision: item.billScheduleRevision
           }));
           setTransactions(mapped);
+          setTransactionError(null);
       })
       .catch(err => {
         console.error('Error cargando dom_transactions desde Supabase:', err);
         setTransactionError('No se pudieron cargar las operaciones.');
       });
-  };
+  }, [transactionRepo, personaPadreId]);
 
-  const invalidateAllDomesticQueries = () => {
+  const invalidateAllDomesticQueries = useCallback(() => {
     refreshAccounts();
     reloadTransactions();
     setAdjustments(prev => ({ ...prev, _refresh: (prev._refresh || 0) + 1 }));
     void queryClient.invalidateQueries({ queryKey: ['domestic'] });
-  };
+  }, [refreshAccounts, reloadTransactions, queryClient]);
 
   useEffect(() => {
     refreshAccounts();
@@ -1043,7 +1044,11 @@ export const App: React.FC = () => {
                   onQuickPayExpense={handleQuickPayExpense}
                 />
               ) : (
-                <VenturesPanel key={personaPadreId} />
+                <VenturesPanel
+                  key={personaPadreId}
+                  transactions={transactions}
+                  onVenturesChange={invalidateAllDomesticQueries}
+                />
               )}
             </div>
           )}
