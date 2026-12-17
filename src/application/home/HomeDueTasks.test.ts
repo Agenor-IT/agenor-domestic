@@ -28,6 +28,7 @@ describe('Lectura de avisos de Inicio',()=>{
   it('construye la agenda unificada con deudas, tarjetas, recordatorio de IPC y recordatorios manuales',()=>{
     const items=buildAgendaItems({
       today:'2026-12-17',
+      horizonDays:365,
       expenses:[],
       receipts:[],
       bills:[],
@@ -45,9 +46,10 @@ describe('Lectura de avisos de Inicio',()=>{
       customReminders:[{id:'rem-1',title:'Enviar F2083 a BNA',detail:'Refinanciación',dueDate:'2026-12-18'}],
       completedIds:new Set(['rem-1']),
     });
-    expect(items.some(i=>i.kind==='deuda' && i.dueDate==='2026-12-22')).toBe(true);
+    expect(items.filter(i=>i.kind==='deuda')).toHaveLength(12);
     expect(items.some(i=>i.kind==='tarjeta' && i.dueDate==='2026-12-27')).toBe(true);
-    expect(items.some(i=>i.kind==='ipc' && i.dueDate==='2026-12-15')).toBe(true);
+    expect(items.some(i=>i.kind==='ipc' && i.dueDate==='2026-12-15' && i.actionTab==='configuracion')).toBe(true);
+    expect(items.some(i=>i.kind==='ipc' && i.dueDate==='2027-11-15')).toBe(true);
     expect(items.find(i=>i.id==='rem-1')?.completed).toBe(true);
   });
 });

@@ -72,11 +72,8 @@ export function buildAgendaItems(input: AgendaBuildInput): AgendaItem[] {
 
   for (const d of input.debts) {
     if (d.balance <= 0 || d.status === 'paid' || !d.terms) continue;
-    let shown = 0;
     for (const inst of projectInstallments(d.terms)) {
       if (inst.dueOn < minDate || inst.dueOn > maxDate) continue;
-      if (shown >= 3) break;
-      shown += 1;
       const id = `debt:${d.id}:${inst.number}:${inst.dueOn}`;
       const isProjected = d.status === 'projected';
       items.push({
@@ -121,11 +118,16 @@ export function buildAgendaItems(input: AgendaBuildInput): AgendaItem[] {
     }
   }
 
-  const ymCur = input.today.slice(0, 7);
-  const ymNext = nextMonthYm(ymCur);
+  const agendaMonths: string[] = [];
+  let cursorYm = input.today.slice(0, 7);
+  const maxYm = maxDate.slice(0, 7);
+  for (let guard = 0; guard < 14 && cursorYm <= maxYm; guard += 1) {
+    agendaMonths.push(cursorYm);
+    cursorYm = nextMonthYm(cursorYm);
+  }
   for (const card of input.cards ?? []) {
     if (card.status !== 'active') continue;
-    for (const ym of [ymCur, ymNext]) {
+    for (const ym of agendaMonths) {
       if (coveredCardMonths.has(`${card.id}:${ym}`)) continue;
       const closeDate = clampDayInMonth(ym, card.closingDay);
       if (closeDate >= minDate && closeDate <= maxDate) {
@@ -157,16 +159,16 @@ export function buildAgendaItems(input: AgendaBuildInput): AgendaItem[] {
   }
 
   const ipcRateLabel = (input.ipcMonthlyRate ?? 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
-  for (const ym of [ymCur, ymNext]) {
+  for (const ym of agendaMonths) {
     const dueDate = `${ym}-15`;
     if (dueDate < minDate || dueDate > maxDate) continue;
     const id = `ipc:${ym}`;
     items.push({
       id,
       kind: 'ipc',
-      actionTab: 'presupuesto',
+      actionTab: 'configuracion',
       title: `Actualizar IPC mensual (${ym})`,
-      detail: `IPC vigente: ${ipcRateLabel}%/mes · Revisar y recalcular proyecciones`,
+      detail: `IPC vigente: ${ipcRateLabel}%/mes · Ajustar en Configuración`,
       dueDate,
       completed: completed.has(id),
     });

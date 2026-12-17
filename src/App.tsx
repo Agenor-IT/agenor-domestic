@@ -17,6 +17,7 @@ import { SourceDrilldownDrawer, type SourceDrilldownRequest } from './presentati
 // Lazy-loaded views and heavy modals
 const ResumenView = React.lazy(() => import('./presentation/components/site/ResumenView').then(m => ({ default: m.ResumenView })));
 const AgendaView = React.lazy(() => import('./presentation/components/site/AgendaView').then(m => ({ default: m.AgendaView })));
+const ConfiguracionView = React.lazy(() => import('./presentation/components/site/ConfiguracionView').then(m => ({ default: m.ConfiguracionView })));
 const FlujoView = React.lazy(() => import('./presentation/components/site/FlujoView').then(m => ({ default: m.FlujoView })));
 const HistoricoView = React.lazy(() => import('./presentation/components/site/HistoricoView').then(m => ({ default: m.HistoricoView })));
 const PresupuestoView = React.lazy(() => import('./presentation/components/site/PresupuestoView').then(m => ({ default: m.PresupuestoView })));
@@ -104,6 +105,8 @@ export const App: React.FC = () => {
       nextTab = 'bienes';
     } else if (tab === 'acreedores') {
       nextTab = 'deudas';
+    } else if (tab === 'parametros' || tab === 'config') {
+      nextTab = 'configuracion';
     }
     if (diarioPresetFilter && nextTab !== `diario/${diarioPresetFilter.book}`) {
       setDiarioPresetFilter(null);
@@ -1057,7 +1060,6 @@ export const App: React.FC = () => {
               onToggleComplete={toggleAgendaItemComplete}
               onAddReminder={addAgendaReminder}
               onDeleteReminder={deleteAgendaReminder}
-              onSaveIpcRate={saveIpcMonthlyRate}
               onNavigate={handleTabChange}
               onRefresh={invalidateAllDomesticQueries}
               isRefreshing={
@@ -1066,6 +1068,17 @@ export const App: React.FC = () => {
                 cashSnapshotQuery.isFetching ||
                 receiptsQuery.isFetching
               }
+            />
+          )}
+          {currentTab === 'configuracion' && (
+            <ConfiguracionView
+              paymentMethods={paymentMethods}
+              cards={cardsQuery.data ?? []}
+              usdExchangeRate={usdExchangeRate}
+              ipcMonthlyRate={ipcMonthlyRate}
+              onSaveUsdRate={saveUsdExchangeRate}
+              onSaveIpcRate={saveIpcMonthlyRate}
+              onNavigate={handleTabChange}
             />
           )}
           {currentTab === 'flujo' && (

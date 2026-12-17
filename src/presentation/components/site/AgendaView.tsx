@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   CalendarClock,
   Check,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   Landmark,
   ListTodo,
@@ -33,13 +35,23 @@ interface AgendaViewProps {
   onToggleComplete: (id: string) => Promise<void> | void;
   onAddReminder: (reminder: Omit<AgendaReminder, 'id' | 'createdAt'>) => Promise<void>;
   onDeleteReminder: (id: string) => Promise<void>;
-  onSaveIpcRate?: (rate: number) => Promise<void>;
   onNavigate: (tab: string) => void;
   onRefresh?: () => void;
   isRefreshing?: boolean;
 }
 
-type AgendaFilterTab = 'pendientes' | 'todos' | AgendaItemKind;
+type AgendaRange = 'dia' | 'semana' | 'mes' | 'trimestre' | 'semestre' | 'anio';
+type StatusFilter = 'pendientes' | 'todos';
+type KindFilter = 'todos' | AgendaItemKind;
+
+const RANGE_OPTIONS: { id: AgendaRange; label: string }[] = [
+  { id: 'dia', label: 'Día' },
+  { id: 'semana', label: 'Semana' },
+  { id: 'mes', label: 'Mes' },
+  { id: 'trimestre', label: 'Trimestre' },
+  { id: 'semestre', label: 'Semestre' },
+  { id: 'anio', label: 'Año' },
+];
 
 const KIND_LABELS: Record<AgendaItemKind, string> = {
   deuda: 'Deuda',
@@ -57,6 +69,12 @@ const KIND_BADGE_CLASSES: Record<AgendaItemKind, string> = {
   recordatorio: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
 };
 
+function addDays(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + days));
+  return dt.toISOString().slice(0, 10);
+}
+
 export const AgendaView: React.FC<AgendaViewProps> = ({
   dataset,
   receipts,
@@ -65,29 +83,40 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   onToggleComplete,
   onAddReminder,
   onDeleteReminder,
-  onSaveIpcRate,
   onNavigate,
   onRefresh,
   isRefreshing = false,
 }) => {
   const today = argentinaDate();
-  const [filterTab, setFilterTab] = useState<AgendaFilterTab>('pendientes');
+  const [range, setRange] = useState<AgendaRange>('dia');
+  const [dayOffset, setDayOffset] = useState(0);
+  const [showOverdue, setShowOverdue] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('pendientes');
+  const [kindFilter, setKindFilter] = useState<KindFilter>('todos');
   const [searchQuery, setSearchQuery] = useState('');
+
   const [showNewForm, setShowNewForm] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newDetail, setNewDetail] = useState('');
   const [newDueDate, setNewDueDate] = useState(today);
   const [savingReminder, setSavingReminder] = useState(false);
 
-  const [ipcDraft, setIpcDraft] = useState(String(dataset.ipcMonthlyRate ?? 0));
-  const [savingIpc, setSavingIpc] = useState(false);
-  const [ipcSavedMsg, setIpcSavedMsg] = useState<string | null>(null);
+  const selectedDate = useMemo(() => addDays(today, dayOffset), [today, dayOffset]);
+
+  const horizonDays =
+    range === 'anio'
+      ? 365
+      : range === 'semestre'
+      ? 185
+      : range === 'trimestre'
+      ? 95
+      : 40;
 
   const allItems = useMemo(
     () =>
       buildAgendaItems({
         today,
-        horizonDays: 90,
+        horizonDays,
         expenses: dataset.expenses,
         receipts,
         bills: dataset.cashSnapshot?.bills ?? [],
@@ -98,33 +127,51 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         customReminders,
         completedIds,
       }),
-    [today, dataset, receipts, customReminders, completedIds]
+    [today, horizonDays, dataset, receipts, customReminders, completedIds]
   );
 
-  const counts = useMemo(() => {
-    const pending = allItems.filter((i) => !i.completed).length;
-    const overdue = allItems.filter((i) => !i.completed && i.dueDate < today).length;
-    const next7 = allItems.filter((i) => {
-      if (i.completed || i.dueDate < today) return false;
-      const diff =
-        (new Date(`${i.dueDate}T00:00:00Z`).getTime() - new Date(`${today}T00:00:00Z`).getTime()) /
-        86_400_000;
-      return diff <= 7;
-    }).length;
-    return { total: allItems.length, pending, overdue, next7 };
-  }, [allItems, today]);
+  const overdueCount = useMemo(
+    () => allItems.filter((i) => !i.completed && i.dueDate < today).length,
+    [allItems, today]
+  );
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const weekEnd = addDays(selectedDate, 6);
+    const quarterEnd = addDays(selectedDate, 90);
+    const semesterEnd = addDays(selectedDate, 180);
+    const yearEnd = addDays(selectedDate, 365);
+    const selectedYm = selectedDate.slice(0, 7);
+
     return allItems.filter((item) => {
-      if (filterTab === 'pendientes' && item.completed) return false;
-      if (
-        filterTab !== 'pendientes' &&
-        filterTab !== 'todos' &&
-        item.kind !== filterTab
-      ) {
-        return false;
+      if (statusFilter === 'pendientes' && item.completed) return false;
+      if (kindFilter !== 'todos' && item.kind !== kindFilter) return false;
+
+      let inRange = false;
+      switch (range) {
+        case 'dia':
+          inRange =
+            item.dueDate === selectedDate ||
+            (showOverdue && !item.completed && item.dueDate < today);
+          break;
+        case 'semana':
+          inRange = item.dueDate >= selectedDate && item.dueDate <= weekEnd;
+          break;
+        case 'mes':
+          inRange = item.dueDate.slice(0, 7) === selectedYm;
+          break;
+        case 'trimestre':
+          inRange = item.dueDate >= selectedDate && item.dueDate <= quarterEnd;
+          break;
+        case 'semestre':
+          inRange = item.dueDate >= selectedDate && item.dueDate <= semesterEnd;
+          break;
+        case 'anio':
+          inRange = item.dueDate >= selectedDate && item.dueDate <= yearEnd;
+          break;
       }
+      if (!inRange) return false;
+
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -132,7 +179,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         KIND_LABELS[item.kind].toLowerCase().includes(q)
       );
     });
-  }, [allItems, filterTab, searchQuery]);
+  }, [allItems, statusFilter, kindFilter, range, selectedDate, showOverdue, today, searchQuery]);
 
   const handleCreateReminder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,25 +193,10 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       });
       setNewTitle('');
       setNewDetail('');
-      setNewDueDate(today);
+      setNewDueDate(selectedDate);
       setShowNewForm(false);
     } finally {
       setSavingReminder(false);
-    }
-  };
-
-  const handleRecalculateIpc = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!onSaveIpcRate) return;
-    const parsed = Number(ipcDraft);
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 50) return;
-    setSavingIpc(true);
-    setIpcSavedMsg(null);
-    try {
-      await onSaveIpcRate(parsed);
-      setIpcSavedMsg('IPC actualizado y proyecciones recalculadas.');
-    } finally {
-      setSavingIpc(false);
     }
   };
 
@@ -189,15 +221,21 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     }
   };
 
-  const currentIpc = dataset.ipcMonthlyRate ?? 0;
-  const annualIpc = (Math.pow(1 + currentIpc / 100, 12) - 1) * 100;
+  const dayLabel =
+    dayOffset === 0
+      ? `Hoy · ${formatDateShort(selectedDate)}`
+      : dayOffset === 1
+      ? `Mañana · ${formatDateShort(selectedDate)}`
+      : dayOffset === -1
+      ? `Ayer · ${formatDateShort(selectedDate)}`
+      : formatDateShort(selectedDate);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
-            Vencimientos, cuotas, IPC y tareas
+            Vencimientos, cuotas y tareas
           </p>
           <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
             Agenda y Recordatorios
@@ -206,7 +244,10 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowNewForm((prev) => !prev)}
+            onClick={() => {
+              setNewDueDate(selectedDate);
+              setShowNewForm((prev) => !prev);
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#0088FF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0077EE]"
           >
             <Plus className="h-4 w-4" />
@@ -226,88 +267,76 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         </div>
       </header>
 
-      {/* KPIs */}
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted)]">
-            Pendientes (90 días)
-          </p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-            {counts.pending}
-          </p>
+      {/* Barra de horizonte temporal */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--bg)] p-0.5">
+          {RANGE_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setRange(opt.id)}
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                range === opt.id
+                  ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                  : 'text-[var(--muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
-        <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted)]">
-            Vencidos sin marcar
-          </p>
-          <p className={`mt-1 text-2xl font-semibold tabular-nums ${counts.overdue > 0 ? 'text-[var(--red)]' : 'text-[var(--green)]'}`}>
-            {counts.overdue}
-          </p>
-        </div>
-        <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted)]">
-            Próximos 7 días
-          </p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--amber)]">
-            {counts.next7}
-          </p>
-        </div>
-        <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted)]">
-            IPC ingresos vigente
-          </p>
-          <p className="mt-1 text-lg font-semibold tabular-nums text-[var(--navy)]">
-            {currentIpc.toLocaleString('es-AR', { maximumFractionDigits: 2 })}%/mes
-          </p>
-          <p className="text-[11px] text-[var(--muted)]">
-            ~{annualIpc.toLocaleString('es-AR', { maximumFractionDigits: 1 })}% anual compuesto
-          </p>
-        </div>
-      </section>
 
-      {/* Acción rápida de IPC para recalcular todas las proyecciones */}
-      {onSaveIpcRate && (
-        <section className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-4">
-          <form onSubmit={handleRecalculateIpc} className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-purple-500/15 text-purple-300">
-                <Percent className="h-4 w-4" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-[var(--text)]">
-                  Actualización mensual de IPC y recálculo de proyecciones
-                </p>
-                <p className="text-xs text-[var(--muted)]">
-                  Al guardar, se actualizan Presupuesto, Flujo de caja y Estructura de Ingresos.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="50"
-                value={ipcDraft}
-                onChange={(e) => setIpcDraft(e.target.value)}
-                aria-label="IPC mensual (%)"
-                className="h-8 w-24 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--text)]"
-              />
-              <span className="text-xs text-[var(--muted)]">%/mes</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {range === 'dia' && (
+            <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--bg)] p-0.5">
               <button
-                type="submit"
-                disabled={savingIpc}
-                className="rounded-lg bg-[#283b55] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#314663] disabled:opacity-50"
+                type="button"
+                onClick={() => setDayOffset((d) => d - 1)}
+                aria-label="Día anterior"
+                className="rounded-md p-1.5 text-[var(--muted)] hover:bg-[var(--panel)] hover:text-[var(--text)]"
               >
-                {savingIpc ? 'Recalculando…' : 'Aplicar IPC y recalcular'}
+                <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              {ipcSavedMsg && (
-                <span className="text-xs font-medium text-[var(--green)]">{ipcSavedMsg}</span>
+              <span className="min-w-24 px-2 text-center text-xs font-semibold text-[var(--text)]">
+                {dayLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => setDayOffset((d) => d + 1)}
+                aria-label="Día siguiente"
+                className="rounded-md p-1.5 text-[var(--muted)] hover:bg-[var(--panel)] hover:text-[var(--text)]"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              {dayOffset !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDayOffset(0)}
+                  className="rounded-md px-2 py-1 text-[11px] font-semibold text-[var(--navy)] hover:underline"
+                >
+                  Hoy
+                </button>
               )}
             </div>
-          </form>
-        </section>
-      )}
+          )}
+
+          {range === 'dia' && overdueCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowOverdue((prev) => !prev)}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                showOverdue
+                  ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                  : 'border-[var(--line)] bg-[var(--bg)] text-rose-400 hover:border-rose-500/40'
+              }`}
+            >
+              {showOverdue
+                ? `Ocultando vencidos (${overdueCount})`
+                : `${overdueCount} vencido${overdueCount === 1 ? '' : 's'} anterior${overdueCount === 1 ? '' : 'es'}`}
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* Formulario nuevo recordatorio */}
       {showNewForm && (
@@ -370,7 +399,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         </section>
       )}
 
-      {/* Card principal: filtros + buscador + tabla */}
+      {/* Card principal: buscador + filtros + tabla */}
       <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--panel)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] p-4">
           <div className="relative w-full sm:w-72">
@@ -379,7 +408,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar vencimiento, deuda, tarjeta o tarea..."
+              placeholder="Buscar vencimiento, deuda o tarea..."
               className="h-8 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] pl-8 pr-7 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
             />
             {searchQuery && (
@@ -394,31 +423,42 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--bg)] p-0.5">
-            {(
-              [
-                ['pendientes', 'Pendientes'],
-                ['todos', 'Todos'],
-                ['deuda', 'Deudas'],
-                ['tarjeta', 'Tarjetas'],
-                ['egreso', 'Vencimientos'],
-                ['ipc', 'IPC'],
-                ['recordatorio', 'Manuales'],
-              ] as [AgendaFilterTab, string][]
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setFilterTab(key)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  filterTab === key
-                    ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
-                    : 'text-[var(--muted)] hover:text-[var(--text)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={kindFilter}
+              onChange={(e) => setKindFilter(e.target.value as KindFilter)}
+              aria-label="Filtrar por tipo"
+              className="h-8 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
+            >
+              <option value="todos">Tipo: Todos</option>
+              <option value="deuda">Deudas</option>
+              <option value="tarjeta">Tarjetas</option>
+              <option value="egreso">Vencimientos</option>
+              <option value="ipc">IPC</option>
+              <option value="recordatorio">Manuales</option>
+            </select>
+
+            <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--bg)] p-0.5">
+              {(
+                [
+                  ['pendientes', 'Pendientes'],
+                  ['todos', 'Todos'],
+                ] as [StatusFilter, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    statusFilter === key
+                      ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                      : 'text-[var(--muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -438,7 +478,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               {filteredItems.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-xs text-[var(--muted)]">
-                    No hay vencimientos o recordatorios para este filtro.
+                    {range === 'dia'
+                      ? `Sin vencimientos ni recordatorios para ${dayOffset === 0 ? 'hoy' : formatDateShort(selectedDate)}.`
+                      : 'Sin vencimientos o recordatorios para este período.'}
                   </td>
                 </tr>
               ) : (

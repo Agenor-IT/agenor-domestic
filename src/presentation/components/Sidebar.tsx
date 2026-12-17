@@ -21,6 +21,7 @@ import {
   Minimize,
   PlusCircle,
   Camera,
+  Settings,
   LucideIcon,
 } from 'lucide-react';
 import { DIARIO_BOOKS } from '../../application/site/SiteAnalyticsSelectors';
@@ -57,6 +58,7 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'bienes', label: 'Bienes', icon: Building2 },
   { id: 'deudas', label: 'Deudas', icon: Landmark },
   { id: 'creditos', label: 'Créditos y Líneas', icon: CreditCard },
+  { id: 'configuracion', label: 'Configuración', icon: Settings },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
