@@ -103,6 +103,8 @@ export const App: React.FC = () => {
     setDrilldownReq(null);
     if (req.month) {
       setPeriodFilter((prev) => ({ ...prev, mode: 'mes', mesFiltro: req.month! }));
+    } else {
+      setPeriodFilter((prev) => ({ ...prev, mode: 'todos' }));
     }
     setDiarioPresetFilter(
       req.category || req.search || req.onlyTax
@@ -844,6 +846,8 @@ export const App: React.FC = () => {
               onOpenCardsPlanner={() => handleTabChange('planificador')}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
+              onOpenInDiario={handleOpenInFullDiario}
+              onNavigateTab={handleTabChange}
               isRefreshing={
                 journalQuery.isFetching ||
                 accountsLoading ||
@@ -859,6 +863,7 @@ export const App: React.FC = () => {
               onApplyPeriod={setPeriodFilter}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
+              onOpenInDiario={handleOpenInFullDiario}
               isRefreshing={journalQuery.isFetching || accountsLoading}
             />
           )}
@@ -871,6 +876,7 @@ export const App: React.FC = () => {
               onSaveUsdRate={saveUsdExchangeRate}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
+              onNavigateTab={handleTabChange}
               isRefreshing={
                 journalQuery.isFetching ||
                 accountsLoading ||
@@ -887,6 +893,8 @@ export const App: React.FC = () => {
               onApplyPeriod={setPeriodFilter}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
+              onOpenInDiario={handleOpenInFullDiario}
+              onNavigateTab={handleTabChange}
               isRefreshing={
                 journalQuery.isFetching ||
                 accountsLoading ||

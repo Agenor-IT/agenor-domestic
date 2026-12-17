@@ -20,6 +20,7 @@ interface PresupuestoViewProps {
   onRefresh?: () => void;
   isRefreshing?: boolean;
   onDrilldown?: (req: SourceDrilldownRequest) => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
@@ -31,6 +32,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
   onRefresh,
   isRefreshing = false,
   onDrilldown,
+  onNavigateTab,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingRate, setEditingRate] = useState(false);
@@ -234,16 +236,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                 <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap font-medium text-[var(--text)]">
                   <button
                     type="button"
-                    onClick={() =>
-                      onDrilldown?.({
-                        title: `Presupuesto · ${row.label}`,
-                        book: row.book,
-                        onlyTax: row.onlyTax,
-                        sourceTab: 'presupuesto-editor',
-                        sourceTabLabel: 'Editar presupuesto',
-                      })
-                    }
-                    title={`Ver origen de ${row.label}`}
+                    onClick={onOpenBudgetEditor}
+                    title="Editar ingresos y egresos presupuestados"
                     className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                   >
                     {row.label}
@@ -303,14 +297,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
                     <button
                       type="button"
-                      onClick={() =>
-                        onDrilldown?.({
-                          title: row.label,
-                          book: 'egresos-usd',
-                          sourceTab: 'presupuesto-editor',
-                          sourceTabLabel: 'Editar presupuesto',
-                        })
-                      }
+                      onClick={onOpenBudgetEditor}
+                      title="Editar egresos presupuestados"
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {row.label}
@@ -367,15 +355,8 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
                     <button
                       type="button"
-                      onClick={() =>
-                        onDrilldown?.({
-                          title: `Presupuesto · ${cat}`,
-                          book: 'ingresos',
-                          category: cat,
-                          sourceTab: 'presupuesto-editor',
-                          sourceTabLabel: 'Editar presupuesto',
-                        })
-                      }
+                      onClick={onOpenBudgetEditor}
+                      title="Editar fuentes de ingreso del presupuesto"
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {cat}
@@ -439,16 +420,11 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                     <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
                       <button
                         type="button"
-                        onClick={() =>
-                          onDrilldown?.({
-                            title: `Presupuesto · ${cat}`,
-                            book,
-                            category,
-                            search,
-                            sourceTab,
-                            sourceTabLabel,
-                          })
-                        }
+                        onClick={() => {
+                          if (isDebt) onNavigateTab?.('deudas');
+                          else onOpenBudgetEditor();
+                        }}
+                        title={isDebt ? 'Ir a Deudas' : 'Editar egresos del presupuesto'}
                         className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                       >
                         {cat}

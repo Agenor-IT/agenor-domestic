@@ -17,6 +17,8 @@ interface PresupuestoVsHistoricoViewProps {
   onRefresh?: () => void;
   isRefreshing?: boolean;
   onDrilldown?: (req: SourceDrilldownRequest) => void;
+  onOpenInDiario?: (req: SourceDrilldownRequest) => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 function formatPp(value: number): string {
@@ -34,6 +36,8 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
   onRefresh,
   isRefreshing = false,
   onDrilldown,
+  onOpenInDiario,
+  onNavigateTab,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const currentYear = Number(argentinaDate().slice(0, 4));
@@ -175,12 +179,10 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                   <button
                     type="button"
                     onClick={() =>
-                      onDrilldown?.({
+                      onOpenInDiario?.({
                         title: `Comparativo · ${row.label}`,
                         book: row.book,
                         onlyTax: row.onlyTax,
-                        sourceTab: 'presupuesto',
-                        sourceTabLabel: 'Ver Presupuesto',
                       })
                     }
                     className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
@@ -242,12 +244,10 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                     <button
                       type="button"
                       onClick={() =>
-                        onDrilldown?.({
+                        onOpenInDiario?.({
                           title: `Ingresos · ${cat}`,
                           book: 'ingresos',
                           category: cat,
-                          sourceTab: 'presupuesto',
-                          sourceTabLabel: 'Ver Presupuesto',
                         })
                       }
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
@@ -317,16 +317,18 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
                     <button
                       type="button"
-                      onClick={() =>
-                        onDrilldown?.({
-                          title: `Egresos · ${cat}`,
-                          book,
-                          category,
-                          search,
-                          sourceTab,
-                          sourceTabLabel,
-                        })
-                      }
+                      onClick={() => {
+                        if (isDebt) {
+                          onNavigateTab?.('deudas');
+                        } else {
+                          onOpenInDiario?.({
+                            title: `Egresos · ${cat}`,
+                            book,
+                            category,
+                            search,
+                          });
+                        }
+                      }}
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {cat}

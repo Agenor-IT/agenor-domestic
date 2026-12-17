@@ -25,6 +25,7 @@ interface HistoricoViewProps {
   onRefresh?: () => void;
   isRefreshing?: boolean;
   onDrilldown?: (req: SourceDrilldownRequest) => void;
+  onOpenInDiario?: (req: SourceDrilldownRequest) => void;
 }
 
 export const HistoricoView: React.FC<HistoricoViewProps> = ({
@@ -34,6 +35,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
   onRefresh,
   isRefreshing = false,
   onDrilldown,
+  onOpenInDiario,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -173,13 +175,13 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      onDrilldown?.({
+                      onOpenInDiario?.({
                         title: `Histórico · ${row.label}`,
                         book: row.book,
                         onlyTax: row.onlyTax,
                       })
                     }
-                    title={`Ver origen de ${row.label}`}
+                    title={`Ir al Diario de ${row.label}`}
                     className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                   >
                     {row.label}
@@ -244,13 +246,13 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        onDrilldown?.({
+                        onOpenInDiario?.({
                           title: `Ingresos · ${cat}`,
                           book: 'ingresos',
                           category: cat,
                         })
                       }
-                      title={`Ver movimientos de ${cat}`}
+                      title={`Ir al Diario filtrado por ${cat}`}
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {cat}
@@ -309,13 +311,13 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          onDrilldown?.({
+                          onOpenInDiario?.({
                             title: `Egresos · ${cat}`,
                             book,
                             category: catFilter,
                           })
                         }
-                        title={`Ver movimientos de ${cat}`}
+                        title={`Ir al Diario filtrado por ${cat}`}
                         className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                       >
                         {cat}

@@ -21,6 +21,8 @@ interface FlujoViewProps {
   onRefresh?: () => void;
   isRefreshing?: boolean;
   onDrilldown?: (req: SourceDrilldownRequest) => void;
+  onOpenInDiario?: (req: SourceDrilldownRequest) => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 export const FlujoView: React.FC<FlujoViewProps> = ({
@@ -31,6 +33,8 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   onRefresh,
   isRefreshing = false,
   onDrilldown,
+  onOpenInDiario,
+  onNavigateTab,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [notesQuery, setNotesQuery] = useState('');
@@ -335,6 +339,8 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
           startYm={startYm}
           searchQuery={searchQuery}
           onDrilldown={onDrilldown}
+          onOpenInDiario={onOpenInDiario}
+          onNavigateTab={onNavigateTab}
         />
       ) : (
         <>
@@ -367,15 +373,20 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        if (row.detailKey) handleSelectConcept(row.detailKey);
-                        onDrilldown?.({
-                          title: `Flujo · ${row.label}`,
-                          book: row.book,
-                          sourceTab: row.sourceTab,
-                          sourceTabLabel: row.sourceTabLabel,
-                        });
+                        if (row.detailKey) {
+                          handleSelectConcept(row.detailKey);
+                        } else {
+                          onOpenInDiario?.({
+                            title: `Flujo · ${row.label}`,
+                            book: row.book,
+                          });
+                        }
                       }}
-                      title="Ver origen del cálculo y detalle"
+                      title={
+                        row.detailKey
+                          ? 'Hacer clic para abrir el detalle abajo'
+                          : 'Ir al Diario fuente'
+                      }
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {row.label}
@@ -448,11 +459,12 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        onDrilldown?.({
+                        onOpenInDiario?.({
                           title: `Flujo USD · ${row.label}`,
                           book: row.book,
                         })
                       }
+                      title="Ir al Diario en dólares"
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {row.label}
@@ -524,17 +536,20 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                       <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap text-[var(--text)]">
                         <button
                           type="button"
-                          onClick={() =>
-                            onDrilldown?.({
-                              title: item.label,
-                              subtitle: item.sublabel,
-                              book: sec.book,
-                              category: categoryTerm,
-                              search: searchTerm,
-                              sourceTab: sec.sourceTab,
-                              sourceTabLabel: sec.sourceTabLabel,
-                            })
-                          }
+                          onClick={() => {
+                            if (sec.sourceTab) {
+                              onNavigateTab?.(sec.sourceTab);
+                            } else {
+                              onOpenInDiario?.({
+                                title: item.label,
+                                subtitle: item.sublabel,
+                                book: sec.book,
+                                category: categoryTerm,
+                                search: searchTerm,
+                              });
+                            }
+                          }}
+                          title="Ir al módulo o Diario fuente"
                           className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                         >
                           {item.label}

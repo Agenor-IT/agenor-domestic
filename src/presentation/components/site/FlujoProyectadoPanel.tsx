@@ -9,6 +9,8 @@ interface FlujoProyectadoPanelProps {
   startYm: string;
   searchQuery: string;
   onDrilldown?: (req: SourceDrilldownRequest) => void;
+  onOpenInDiario?: (req: SourceDrilldownRequest) => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 const BNA_PRESETS = [
@@ -33,6 +35,8 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
   startYm,
   searchQuery,
   onDrilldown,
+  onOpenInDiario,
+  onNavigateTab,
 }) => {
   const [bnaPresetId, setBnaPresetId] = useState<string>('120|14|UVA');
   const [bnaDiscountPct, setBnaDiscountPct] = useState<number>(0);
@@ -469,15 +473,22 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        row.onClick?.();
-                        onDrilldown?.({
-                          title: `Proyectado · ${row.label}`,
-                          book: row.book,
-                          sourceTab: row.sourceTab,
-                          sourceTabLabel: row.sourceTabLabel,
-                        });
+                        if (row.onClick) {
+                          row.onClick();
+                        } else if (row.sourceTab) {
+                          onNavigateTab?.(row.sourceTab);
+                        } else {
+                          onOpenInDiario?.({
+                            title: `Proyectado · ${row.label}`,
+                            book: row.book,
+                          });
+                        }
                       }}
-                      title="Ver origen en Diario"
+                      title={
+                        row.onClick
+                          ? 'Hacer clic para abrir el detalle de financiaciones abajo'
+                          : 'Ir a la fuente del cálculo'
+                      }
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {row.label}
@@ -553,14 +564,8 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
                   <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap font-medium text-[var(--text)]">
                     <button
                       type="button"
-                      onClick={() =>
-                        onDrilldown?.({
-                          title: item.label,
-                          book: 'deudas',
-                          sourceTab: 'deudas',
-                          sourceTabLabel: 'Ir a Deudas',
-                        })
-                      }
+                      onClick={() => onNavigateTab?.('deudas')}
+                      title="Ir a Deudas"
                       className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
                     >
                       {item.label}
