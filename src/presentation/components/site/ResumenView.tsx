@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Search, X } from 'lucide-react';
 import {
   DiarioBookId,
   DomesticSiteDataset,
@@ -48,6 +49,8 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   onDrilldown,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [providerCurrency, setProviderCurrency] = useState<'ARS' | 'USD'>('ARS');
+  const [providerSearch, setProviderSearch] = useState('');
   const currentYm = argentinaDate().slice(0, 7);
   const periodInfo = useMemo(() => resolvePeriodRange(periodFilter), [periodFilter]);
   const resumen = useMemo(() => selectResumenData(dataset), [dataset]);
@@ -59,13 +62,33 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   }, [resumen.monthlyEvolution]);
 
   const q = searchQuery.trim().toLowerCase();
+  const pq = providerSearch.trim().toLowerCase();
 
-  const filteredProviders = useMemo(() => {
-    if (!q) return resumen.providers;
-    return resumen.providers.filter(
-      (p) => p.name.toLowerCase().includes(q) || p.identification.toLowerCase().includes(q)
+  const filteredProvidersArs = useMemo(() => {
+    const term = pq || q;
+    if (!term) return resumen.providersArs;
+    return resumen.providersArs.filter(
+      (p) => p.name.toLowerCase().includes(term) || p.identification.toLowerCase().includes(term)
     );
-  }, [resumen.providers, q]);
+  }, [resumen.providersArs, q, pq]);
+
+  const filteredProvidersUsd = useMemo(() => {
+    const term = pq || q;
+    if (!term) return resumen.providersUsd;
+    return resumen.providersUsd.filter(
+      (p) => p.name.toLowerCase().includes(term) || p.identification.toLowerCase().includes(term)
+    );
+  }, [resumen.providersUsd, q, pq]);
+
+  const activeProviderRows = providerCurrency === 'USD' ? filteredProvidersUsd : filteredProvidersArs;
+  const activeProviderTotal = useMemo(
+    () =>
+      activeProviderRows.reduce(
+        (sum, r) => sum + (providerCurrency === 'USD' ? r.expensesUsd : r.expensesArs),
+        0
+      ),
+    [activeProviderRows, providerCurrency]
+  );
 
   const filteredLiquidity = useMemo(() => {
     if (!q) return resumen.accountLiquidity;
@@ -129,7 +152,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
     { key: 'note', label: 'Aclaración', sortValue: (r) => r.note, render: (r) => r.note },
   ];
 
-  const providerCols: SiteColumn<(typeof filteredProviders)[number]>[] = [
+  const providerCols: SiteColumn<(typeof activeProviderRows)[number]>[] = [
     {
       key: 'name',
       label: 'Proveedor / identificación',
@@ -140,7 +163,8 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           onClick={() =>
             onDrilldown?.({
               title: `Proveedor · ${r.name}`,
-              book: 'egresos',
+              book: providerCurrency === 'USD' ? 'egresos-usd' : 'egresos',
+              month: periodFilter.mode === 'mes' ? periodFilter.mesFiltro : undefined,
               search: r.name === 'Por identificar' ? undefined : r.name,
             })
           }
@@ -157,20 +181,21 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
       sortValue: (r) => r.movements,
       render: (r) => r.movements,
     },
-    {
-      key: 'expensesArs',
-      label: 'Egresos ARS',
-      align: 'right',
-      sortValue: (r) => r.expensesArs,
-      render: (r) => <span className="text-[var(--red)]">{formatArs(r.expensesArs)}</span>,
-    },
-    {
-      key: 'expensesUsd',
-      label: 'Egresos USD',
-      align: 'right',
-      sortValue: (r) => r.expensesUsd,
-      render: (r) => formatUsd(r.expensesUsd),
-    },
+    providerCurrency === 'USD'
+      ? {
+          key: 'expensesUsd',
+          label: 'Egresos USD',
+          align: 'right',
+          sortValue: (r) => r.expensesUsd,
+          render: (r) => <span className="text-[var(--red)]">{formatUsd(r.expensesUsd)}</span>,
+        }
+      : {
+          key: 'expensesArs',
+          label: 'Egresos ARS',
+          align: 'right',
+          sortValue: (r) => r.expensesArs,
+          render: (r) => <span className="text-[var(--red)]">{formatArs(r.expensesArs)}</span>,
+        },
     {
       key: 'lastDate',
       label: 'Último egreso',
@@ -613,19 +638,83 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
       <section className="space-y-3">
         <SiteDetailsAccordion
           title="Proveedores"
-          subtitle="Egresos acumulados e identificación"
-          count={filteredProviders.length}
+          subtitle="Consumos separados por moneda (Pesos y Dólares)"
+          count={filteredProvidersArs.length + filteredProvidersUsd.length}
         >
           <SiteSortableTable
-            rows={filteredProviders}
+            key={providerCurrency}
+            rows={activeProviderRows}
             columns={providerCols}
-            getRowKey={(r) => r.name}
-            searchPlaceholder="Buscar en proveedores"
-            searchMatcher={(r, query) =>
-              r.name.toLowerCase().includes(query) || r.identification.toLowerCase().includes(query)
-            }
-            initialSortKey="expensesArs"
+            getRowKey={(r) => `${providerCurrency}-${r.name}`}
+            initialSortKey={providerCurrency === 'USD' ? 'expensesUsd' : 'expensesArs'}
             initialSortDir="desc"
+            emptyMessage={
+              providerCurrency === 'USD'
+                ? 'Sin consumos en dólares para este período.'
+                : 'Sin consumos en pesos para este período.'
+            }
+            headerSlot={
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+                    <input
+                      type="text"
+                      value={providerSearch}
+                      onChange={(e) => setProviderSearch(e.target.value)}
+                      placeholder="Buscar en proveedores"
+                      className="h-8 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] pl-8 pr-7 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
+                    />
+                    {providerSearch && (
+                      <button
+                        type="button"
+                        aria-label="Limpiar búsqueda de proveedores"
+                        onClick={() => setProviderSearch('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Moneda de proveedores"
+                    className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--bg)] p-0.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setProviderCurrency('ARS')}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                        providerCurrency === 'ARS'
+                          ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                          : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      Pesos (ARS) ({filteredProvidersArs.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProviderCurrency('USD')}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                        providerCurrency === 'USD'
+                          ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
+                          : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      Dólares (USD) ({filteredProvidersUsd.length})
+                    </button>
+                  </div>
+                </div>
+
+                <span className="text-xs font-semibold tabular-nums text-[var(--red)]">
+                  Total {providerCurrency}:{' '}
+                  {providerCurrency === 'USD'
+                    ? formatUsd(activeProviderTotal)
+                    : formatArs(activeProviderTotal)}
+                </span>
+              </div>
+            }
           />
         </SiteDetailsAccordion>
 

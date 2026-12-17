@@ -151,4 +151,46 @@ describe('SiteAnalyticsSelectors', () => {
       resolveMatrixMonths({ ...base, mode: 'periodo', desde: '2026-10-05', hasta: '2026-12-20' }, '2026-01', 12)
     ).toEqual(['2026-10', '2026-11', '2026-12']);
   });
+
+  it('separates providers strictly between ARS and USD without mixing currencies', () => {
+    const usdExpenseAcc = makeAccount({ id: 99, code: '5.1.01.99', name: 'Gastos en Dólares', kind: 'expense', nature: 'debit' });
+    const ds: DomesticSiteDataset = {
+      ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      accounts: [...sampleAccounts, usdExpenseAcc],
+      transactions: [
+        {
+          id: 'tx-ars',
+          description: 'Compra supermercado',
+          amount: 10000,
+          direction: 'expense',
+          paymentMethod: 'Efectivo',
+          occurredOn: '2026-12-10',
+          counterparty: 'Supermercado X',
+          classificationAccountId: 18,
+          operationType: 'compra',
+        },
+        {
+          id: 'tx-usd',
+          description: '[TARJETA USD] Suscripción Supabase USD 25',
+          amount: 25,
+          direction: 'expense',
+          paymentMethod: 'Tarjeta USD',
+          occurredOn: '2026-12-15',
+          counterparty: 'Supabase Pte. Ltd.',
+          classificationAccountId: 99,
+          operationType: 'compra',
+        },
+      ],
+    };
+    const resumen = selectResumenData(ds);
+    expect(resumen.providersArs).toHaveLength(1);
+    expect(resumen.providersArs[0].name).toBe('Supermercado X');
+    expect(resumen.providersArs[0].expensesArs).toBe(10000);
+    expect(resumen.providersArs[0].expensesUsd).toBe(0);
+
+    expect(resumen.providersUsd).toHaveLength(1);
+    expect(resumen.providersUsd[0].name).toBe('Supabase Pte. Ltd.');
+    expect(resumen.providersUsd[0].expensesUsd).toBe(25);
+    expect(resumen.providersUsd[0].expensesArs).toBe(0);
+  });
 });

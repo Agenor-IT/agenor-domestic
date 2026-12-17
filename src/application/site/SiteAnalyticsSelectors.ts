@@ -391,7 +391,14 @@ export function selectResumenData(data: DomesticSiteDataset) {
   // Period transactions (ARS only — exclude USD accounts so currencies never mix)
   const isUsdTx = (tx: TransactionItem): boolean => {
     const clsAcc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
-    return isUsdAccount(clsAcc) || tx.description.includes('[TARJETA USD');
+    const pm = (tx.paymentMethod || '').toLowerCase();
+    return (
+      isUsdAccount(clsAcc) ||
+      tx.description.includes('[TARJETA USD') ||
+      pm.includes('usd') ||
+      pm.includes('dólar') ||
+      pm.includes('dolar')
+    );
   };
   const periodTxs = data.transactions.filter((tx) => isDateInPeriod(tx.occurredOn, data.periodFilter) && !isUsdTx(tx));
   const incomeTxs = periodTxs.filter(
@@ -438,9 +445,10 @@ export function selectResumenData(data: DomesticSiteDataset) {
       : 0;
   const cuotasProximas = Math.max(cardUpcoming, cardDebt) + billsUpcoming + totalDebtBalance;
 
-  // Monthly evolution (last 3 / up to 6 months with activity)
+  // Monthly evolution (last 3 / up to 6 months with activity, ARS only)
   const monthBuckets = new Map<string, { income: number; expense: number }>();
   for (const tx of data.transactions) {
+    if (isUsdTx(tx)) continue;
     const ym = tx.occurredOn?.slice(0, 7);
     if (!ym) continue;
     const bucket = monthBuckets.get(ym) ?? { income: 0, expense: 0 };
@@ -502,14 +510,23 @@ export function selectResumenData(data: DomesticSiteDataset) {
   const patrimonioNeto =
     disponibleArs + disponibleUsdArs + investments + inventoryAccounts + receivables + fixedAssetsNet - totalLiabilities;
 
-  // Providers aggregation
-  const providerMap = new Map<string, ProviderSummaryRow>();
+  // Providers aggregation — separated strictly by currency (ARS vs USD) and period
+  const providerArsMap = new Map<string, ProviderSummaryRow>();
+  const providerUsdMap = new Map<string, ProviderSummaryRow>();
   for (const tx of data.transactions) {
     if (tx.direction !== 'expense') continue;
+    if (tx.operationType === 'pago' || tx.operationType === 'pago_tarjeta') continue;
+    if (!isDateInPeriod(tx.occurredOn, data.periodFilter)) continue;
+
     const rawName = (tx.counterparty || '').trim();
-    const isIdentified = rawName.length > 0 && rawName.toLowerCase() !== 'consumidor final' && rawName.toLowerCase() !== 'varios';
+    const isIdentified =
+      rawName.length > 0 &&
+      rawName.toLowerCase() !== 'consumidor final' &&
+      rawName.toLowerCase() !== 'varios';
     const key = isIdentified ? rawName : 'Por identificar';
-    const current = providerMap.get(key) ?? {
+    const isUsd = isUsdTx(tx);
+    const targetMap = isUsd ? providerUsdMap : providerArsMap;
+    const current = targetMap.get(key) ?? {
       name: key,
       movements: 0,
       expensesArs: 0,
@@ -518,10 +535,13 @@ export function selectResumenData(data: DomesticSiteDataset) {
       identification: isIdentified ? 'Identificado' : 'Por identificar',
     };
     current.movements += 1;
-    current.expensesArs += tx.amount;
+    if (isUsd) current.expensesUsd += tx.amount;
+    else current.expensesArs += tx.amount;
     if ((tx.occurredOn || '') > current.lastDate) current.lastDate = tx.occurredOn || '';
-    providerMap.set(key, current);
+    targetMap.set(key, current);
   }
+  const providersArs = [...providerArsMap.values()].sort((a, b) => b.expensesArs - a.expensesArs);
+  const providersUsd = [...providerUsdMap.values()].sort((a, b) => b.expensesUsd - a.expensesUsd);
 
   // Vehicles & Real Estate from fixed assets
   const vehicles = data.fixedAssets.filter((f) => f.category === 'vehiculos');
@@ -560,7 +580,9 @@ export function selectResumenData(data: DomesticSiteDataset) {
     monthlyEvolution,
     topIncomes: buildTopCategories(incomeTxs, ingresosPeriodo),
     topExpenses: buildTopCategories(expenseTxs, gastosPeriodo),
-    providers: [...providerMap.values()].sort((a, b) => b.expensesArs - a.expensesArs),
+    providers: providersArs,
+    providersArs,
+    providersUsd,
     vehicles,
     realEstate,
     creditorRows,
