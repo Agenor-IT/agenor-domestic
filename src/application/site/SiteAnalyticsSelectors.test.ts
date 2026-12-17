@@ -4,6 +4,7 @@ import {
   DomesticSiteDataset,
   selectBudgetCellItems,
   selectDiarioRows,
+  selectFlowProjection,
   selectHistoricalCellItems,
   selectMonthlyComparison,
   selectResumenData,
@@ -252,5 +253,76 @@ describe('SiteAnalyticsSelectors', () => {
     expect(sumOf(selectBudgetCellItems(ds, { kind: 'expense', month: '2026-12', category: 'Servicios' }))).toBe(
       budgetDec.expenseCats.get('Servicios') ?? 0
     );
+  });
+
+  it('defers 2/3 of Plan Z purchases in selectFlowProjection, includes USD card balance, and reconciles cell details', () => {
+    const cardUsdAcc = makeAccount({
+      id: 14,
+      code: '2.1.01.05',
+      name: 'Tarjetas de Crédito USD',
+      kind: 'liability',
+      nature: 'credit',
+    });
+    const ds: DomesticSiteDataset = {
+      ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      accounts: [...sampleAccounts, cardUsdAcc],
+      journalEntries: [
+        ...sampleEntries,
+        {
+          id: 10,
+          personaPadreId: 1,
+          entryNumber: 10,
+          entryDate: '2026-12-12',
+          description: 'Resumen Tarjeta ARS',
+          lines: [
+            { id: 20, personaPadreId: 1, accountId: 18, debit: 288000, credit: 0, memo: 'Consumo' },
+            { id: 21, personaPadreId: 1, accountId: 13, debit: 0, credit: 288000, memo: 'Tarjeta' },
+          ],
+        },
+        {
+          id: 11,
+          personaPadreId: 1,
+          entryNumber: 11,
+          entryDate: '2026-12-15',
+          description: '[TARJETA USD] Supabase',
+          lines: [
+            { id: 22, personaPadreId: 1, accountId: 18, debit: 50, credit: 0, memo: 'USD 50' },
+            { id: 23, personaPadreId: 1, accountId: 14, debit: 0, credit: 50, memo: 'USD 50' },
+          ],
+        },
+      ],
+      transactions: [
+        {
+          id: 'tx-pz-1',
+          description: '[TARJETA] Supermercado · Plan Zeta',
+          amount: 150000,
+          direction: 'expense',
+          paymentMethod: 'Tarjeta de Crédito',
+          occurredOn: '2026-12-05',
+          counterparty: 'Supermercado',
+          classificationAccountId: 18,
+          operationType: 'compra',
+        },
+      ],
+    };
+
+    const flow = selectFlowProjection(ds, '2026-12', ['2026-12', '2027-01', '2027-02', '2027-03']);
+    // Card debt = 12000 + 288000 = 300000. Plan Z = 150000 -> 1/3 = 50000, 2/3 deferred = 100000
+    expect(flow.planZDeferred).toBe(100000);
+    expect(flow.arsCols[0].cuotasTarjeta).toBe(0);
+    expect(flow.arsCols[1].cuotasTarjeta).toBe(200000);
+    expect(flow.arsCols[2].cuotasTarjeta).toBe(50000);
+    expect(flow.arsCols[3].cuotasTarjeta).toBe(50000);
+
+    // Detail rows must sum exactly to -cuotasTarjeta for every month
+    for (let idx = 0; idx < 4; idx += 1) {
+      const detailSum = flow.flowDetails.cuotasTarjeta.reduce((s, r) => s + (r.values[idx] ?? 0), 0);
+      expect(Math.round(detailSum * 100) / 100).toBe(-flow.arsCols[idx].cuotasTarjeta);
+    }
+
+    // Card USD balance (u$s 50) appears in January outflows
+    expect(flow.cardDebtUsd).toBe(50);
+    expect(flow.usdCols[1].cardDebtUsdDue).toBe(50);
+    expect(flow.usdCols[1].egresosUsd).toBe(50);
   });
 });

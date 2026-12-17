@@ -9,7 +9,7 @@ import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import { SiteDetailsAccordion, formatArs, formatUsd } from './SitePrimitives';
 import { FlujoProyectadoPanel } from './FlujoProyectadoPanel';
-import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
+import type { SourceBreakdownItem, SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 type FlowDetailKey = 'cobros' | 'pagosEfectivo' | 'cuotasTarjeta' | 'deudasBancarias' | 'otrosPagos';
 
@@ -62,6 +62,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   const arsRows = useMemo(
     () => [
       {
+        key: 'saldoInicial',
         label: 'Saldo inicial',
         book: 'bancos' as DiarioBookId,
         sourceTab: undefined as string | undefined,
@@ -72,6 +73,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         detailKey: undefined as FlowDetailKey | undefined,
       },
       {
+        key: 'cobros',
         label: 'Cobros previstos',
         book: 'ingresos' as DiarioBookId,
         sourceTab: 'presupuesto-editor',
@@ -82,6 +84,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         detailKey: 'cobros' as FlowDetailKey,
       },
       {
+        key: 'pagosEfectivo',
         label: 'Pagos operativos (efectivo y transferencia)',
         book: 'egresos' as DiarioBookId,
         sourceTab: 'presupuesto-editor',
@@ -92,6 +95,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         detailKey: 'pagosEfectivo' as FlowDetailKey,
       },
       {
+        key: 'cuotasTarjeta',
         label: 'Pagos de tarjeta de crédito (resumen y cuotas)',
         book: 'tarjetas' as DiarioBookId,
         sourceTab: 'planificador',
@@ -102,6 +106,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         detailKey: 'cuotasTarjeta' as FlowDetailKey,
       },
       {
+        key: 'deudasBancarias',
         label: 'Deudas bancarias y financieras',
         book: 'deudas' as DiarioBookId,
         sourceTab: 'deudas',
@@ -112,6 +117,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         detailKey: 'deudasBancarias' as FlowDetailKey,
       },
       {
+        key: 'otrosPagos',
         label: 'Otros pagos previstos en pesos',
         book: 'egresos' as DiarioBookId,
         sourceTab: 'planificador',
@@ -122,6 +128,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         detailKey: 'otrosPagos' as FlowDetailKey,
       },
       {
+        key: 'compraUsdArs',
         label: 'Compra de dólares · costo en pesos',
         book: 'bancos-usd' as DiarioBookId,
         sourceTab: undefined as string | undefined,
@@ -131,6 +138,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         detailKey: undefined as FlowDetailKey | undefined,
       },
       {
+        key: 'reintegroImpuestos',
         label: 'Reintegro estimado de impuestos · ARS',
         book: 'ingresos' as DiarioBookId,
         sourceTab: undefined as string | undefined,
@@ -141,6 +149,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         detailKey: undefined as FlowDetailKey | undefined,
       },
       {
+        key: 'neto',
         label: 'Flujo neto',
         book: 'bancos' as DiarioBookId,
         sourceTab: undefined as string | undefined,
@@ -151,6 +160,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         detailKey: undefined as FlowDetailKey | undefined,
       },
       {
+        key: 'saldoFinal',
         label: 'Saldo final',
         book: 'bancos' as DiarioBookId,
         sourceTab: undefined as string | undefined,
@@ -166,16 +176,184 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
 
   const usdRows = useMemo(
     () => [
-      { label: 'Saldo inicial', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.saldoInicial), isRate: false },
-      { label: 'Ingresos previstos', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.ingresosUsd), isRate: false },
-      { label: 'Egresos previstos', book: 'egresos-usd' as DiarioBookId, values: flow.usdCols.map((c) => -c.egresosUsd), isRate: false },
-      { label: 'Compra prevista de USD', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.compraUsd), isRate: false },
-      { label: 'Flujo neto', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.neto), isRate: false },
-      { label: 'Saldo final', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.saldoFinal), isRate: false },
-      { label: 'Tipo de cambio · ARS/USD', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.rate), isRate: true },
+      { key: 'saldoInicial', label: 'Saldo inicial', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.saldoInicial), isRate: false },
+      { key: 'ingresosUsd', label: 'Ingresos previstos', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.ingresosUsd), isRate: false },
+      { key: 'egresosUsd', label: 'Egresos previstos', book: 'tarjetas-usd' as DiarioBookId, values: flow.usdCols.map((c) => -c.egresosUsd), isRate: false },
+      { key: 'compraUsd', label: 'Compra prevista de USD', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.compraUsd), isRate: false },
+      { key: 'neto', label: 'Flujo neto', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.neto), isRate: false },
+      { key: 'saldoFinal', label: 'Saldo final', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.saldoFinal), isRate: false },
+      { key: 'rate', label: 'Tipo de cambio · ARS/USD', book: 'bancos-usd' as DiarioBookId, values: flow.usdCols.map((c) => c.rate), isRate: true },
     ].filter((r) => !q || r.label.toLowerCase().includes(q)),
     [flow.usdCols, q]
   );
+
+  const buildArsCellItems = (rowKey: string, idx: number): SourceBreakdownItem[] => {
+    const col = flow.arsCols[idx];
+    if (!col) return [];
+    const fromDetail = (rows: typeof flow.flowDetails.cobros): SourceBreakdownItem[] =>
+      rows
+        .filter((r) => Math.abs(r.values[idx] ?? 0) >= 0.005)
+        .map((r) => ({
+          id: `real-${rowKey}-${r.id}-${idx}`,
+          concept: r.label,
+          detail: r.sublabel,
+          amount: r.values[idx],
+          currency: 'ARS' as const,
+        }));
+
+    switch (rowKey) {
+      case 'saldoInicial':
+        if (idx === 0) {
+          return flow.liquidAccountsArs
+            .filter((a) => Math.abs(a.balanceArs) >= 0.005)
+            .map((a) => ({
+              id: `real-liq-${a.code}`,
+              concept: a.name,
+              detail: `Cuenta ${a.code} · Liquidez real al inicio`,
+              amount: a.balanceArs,
+              currency: 'ARS' as const,
+            }));
+        }
+        return [
+          {
+            id: `real-prev-end-${idx}`,
+            concept: 'Saldo final del mes anterior',
+            detail: formatMonthLabel(flow.months[idx - 1], 'long'),
+            amount: col.saldoInicial,
+            currency: 'ARS',
+          },
+        ];
+      case 'cobros':
+        return fromDetail(flow.flowDetails.cobros);
+      case 'pagosEfectivo':
+        return fromDetail(flow.flowDetails.pagosEfectivo);
+      case 'cuotasTarjeta':
+        return fromDetail(flow.flowDetails.cuotasTarjeta);
+      case 'deudasBancarias':
+        return fromDetail(flow.flowDetails.deudasBancarias);
+      case 'otrosPagos':
+        return fromDetail(flow.flowDetails.otrosPagos);
+      case 'compraUsdArs':
+        return Math.abs(col.compraUsdArs) >= 0.005
+          ? [
+              {
+                id: `real-compra-usd-${idx}`,
+                concept: 'Compra de dólares (costo en ARS)',
+                detail: 'Movimientos registrados en cuenta USD (1.1.02.03)',
+                amount: -col.compraUsdArs,
+                currency: 'ARS',
+              },
+            ]
+          : [];
+      case 'reintegroImpuestos':
+        return Math.abs(col.reintegroImpuestos) >= 0.005
+          ? [
+              {
+                id: `real-reintegro-imp-${idx}`,
+                concept: 'Reintegro estimado de impuestos',
+                detail: 'Percepciones y devoluciones registradas',
+                amount: col.reintegroImpuestos,
+                currency: 'ARS',
+              },
+            ]
+          : [];
+      case 'neto':
+      case 'saldoFinal': {
+        const parts: SourceBreakdownItem[] = [];
+        if (rowKey === 'saldoFinal') {
+          parts.push({
+            id: `real-sf-si-${idx}`,
+            concept: 'Saldo inicial del mes',
+            amount: col.saldoInicial,
+            currency: 'ARS',
+          });
+        }
+        if (Math.abs(col.cobros) >= 0.005) parts.push({ id: `real-n-c-${idx}`, concept: 'Cobros previstos', amount: col.cobros, currency: 'ARS' });
+        if (Math.abs(col.pagosEfectivo) >= 0.005) parts.push({ id: `real-n-p-${idx}`, concept: 'Pagos operativos', amount: -col.pagosEfectivo, currency: 'ARS' });
+        if (Math.abs(col.cuotasTarjeta) >= 0.005) parts.push({ id: `real-n-t-${idx}`, concept: 'Pagos de tarjeta de crédito', amount: -col.cuotasTarjeta, currency: 'ARS' });
+        if (Math.abs(col.deudasBancarias) >= 0.005) parts.push({ id: `real-n-d-${idx}`, concept: 'Deudas bancarias y financieras', amount: -col.deudasBancarias, currency: 'ARS' });
+        if (Math.abs(col.otrosPagos) >= 0.005) parts.push({ id: `real-n-o-${idx}`, concept: 'Otros pagos previstos', amount: -col.otrosPagos, currency: 'ARS' });
+        if (Math.abs(col.compraUsdArs) >= 0.005) parts.push({ id: `real-n-u-${idx}`, concept: 'Compra de dólares', amount: -col.compraUsdArs, currency: 'ARS' });
+        if (Math.abs(col.reintegroImpuestos) >= 0.005) parts.push({ id: `real-n-r-${idx}`, concept: 'Reintegro de impuestos', amount: col.reintegroImpuestos, currency: 'ARS' });
+        return parts;
+      }
+      default:
+        return [];
+    }
+  };
+
+  const buildUsdCellItems = (rowKey: string, idx: number): SourceBreakdownItem[] => {
+    const col = flow.usdCols[idx];
+    if (!col) return [];
+    switch (rowKey) {
+      case 'saldoInicial':
+        return Math.abs(col.saldoInicial) >= 0.005
+          ? [
+              {
+                id: `real-usd-si-${idx}`,
+                concept: idx === 0 ? 'Saldo inicial en dólares' : 'Saldo final USD del mes anterior',
+                detail: idx > 0 ? formatMonthLabel(flow.months[idx - 1], 'long') : undefined,
+                amount: col.saldoInicial,
+                currency: 'USD',
+              },
+            ]
+          : [];
+      case 'ingresosUsd':
+        return Math.abs(col.ingresosUsd) >= 0.005
+          ? [{ id: `real-usd-inc-${idx}`, concept: 'Ingresos previstos USD', amount: col.ingresosUsd, currency: 'USD' }]
+          : [];
+      case 'egresosUsd': {
+        const items: SourceBreakdownItem[] = [];
+        if (col.cardDebtUsdDue > 0.005) {
+          items.push({
+            id: `real-usd-card-${idx}`,
+            concept: 'Deuda en tarjeta de crédito USD (resumen a vencer)',
+            detail: 'Cuenta 2.1.01.05 · Vencimiento mes próximo',
+            amount: -col.cardDebtUsdDue,
+            currency: 'USD',
+          });
+        }
+        const otherUsd = Math.round((col.egresosUsd - col.cardDebtUsdDue) * 100) / 100;
+        if (otherUsd > 0.005) {
+          items.push({
+            id: `real-usd-exp-${idx}`,
+            concept: 'Egresos en USD registrados',
+            detail: 'Movimientos en cuenta Dólares (1.1.02.03)',
+            amount: -otherUsd,
+            currency: 'USD',
+          });
+        }
+        return items;
+      }
+      case 'compraUsd':
+        return Math.abs(col.compraUsd) >= 0.005
+          ? [{ id: `real-usd-buy-${idx}`, concept: 'Compra prevista de USD', amount: col.compraUsd, currency: 'USD' }]
+          : [];
+      case 'neto':
+      case 'saldoFinal': {
+        const parts: SourceBreakdownItem[] = [];
+        if (rowKey === 'saldoFinal' && Math.abs(col.saldoInicial) >= 0.005) {
+          parts.push({ id: `real-usd-sf-si-${idx}`, concept: 'Saldo inicial USD', amount: col.saldoInicial, currency: 'USD' });
+        }
+        if (Math.abs(col.ingresosUsd) >= 0.005) parts.push({ id: `real-usd-n-i-${idx}`, concept: 'Ingresos USD', amount: col.ingresosUsd, currency: 'USD' });
+        if (Math.abs(col.egresosUsd) >= 0.005) parts.push({ id: `real-usd-n-e-${idx}`, concept: 'Egresos y tarjeta USD', amount: -col.egresosUsd, currency: 'USD' });
+        if (Math.abs(col.compraUsd) >= 0.005) parts.push({ id: `real-usd-n-c-${idx}`, concept: 'Compra de USD', amount: col.compraUsd, currency: 'USD' });
+        return parts;
+      }
+      case 'rate':
+        return [
+          {
+            id: `real-usd-rate-${idx}`,
+            concept: 'Tipo de cambio de referencia ARS/USD',
+            detail: formatMonthLabel(col.ym, 'long'),
+            amount: col.rate,
+            currency: 'ARS',
+          },
+        ];
+      default:
+        return [];
+    }
+  };
 
   const detailSections = useMemo(() => {
     const filterRows = <T extends { label: string; sublabel?: string }>(rows: T[]) =>
@@ -419,6 +597,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                               month: ym,
                               sourceTab: row.sourceTab,
                               sourceTabLabel: row.sourceTabLabel,
+                              sourceKindLabel: 'Flujo de caja real',
+                              currency: 'ARS',
+                              items: buildArsCellItems(row.key, idx),
                             })
                           }
                           title={`Ver movimientos de ${row.label} en ${formatMonthLabel(ym, 'long')}`}
@@ -483,6 +664,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                               subtitle: formatMonthLabel(ym, 'long'),
                               book: row.book,
                               month: ym,
+                              sourceKindLabel: 'Flujo de caja en dólares',
+                              currency: row.isRate ? 'ARS' : 'USD',
+                              items: buildUsdCellItems(row.key, idx),
                             })
                           }
                           className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"

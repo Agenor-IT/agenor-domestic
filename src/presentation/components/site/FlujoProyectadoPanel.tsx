@@ -23,11 +23,30 @@ const BNA_PRESETS = [
   { id: '0|0|NONE', label: 'Sin incluir refinanciación BNA', months: 0, tna: 0 },
 ] as const;
 
+type HipMode = 'escalonado' | 'gesinco2c' | 'aldia' | 'none';
+
 function calcFrenchPmt(tnaPct: number, months: number, principal: number): number {
   if (months <= 0 || principal <= 0) return 0;
   const r = tnaPct / 100 / 12;
   if (r === 0) return principal / months;
   return (principal * (r * Math.pow(1 + r, months))) / (Math.pow(1 + r, months) - 1);
+}
+
+function resolveHipDue(idx: number, isPartial: boolean, mode: HipMode): number {
+  if (isPartial) return 0;
+  switch (mode) {
+    case 'escalonado':
+      if (idx === 1) return 126000;
+      if (idx >= 2 && idx <= 4) return 726000;
+      if (idx >= 5 && idx <= 9) return 600000;
+      return 305000;
+    case 'gesinco2c':
+      return 610000;
+    case 'aldia':
+      return 305000;
+    case 'none':
+      return 0;
+  }
 }
 
 export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
@@ -40,9 +59,10 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
 }) => {
   const [bnaPresetId, setBnaPresetId] = useState<string>('120|14|UVA');
   const [bnaDiscountPct, setBnaDiscountPct] = useState<number>(0);
-  const [hipMonthly, setHipMonthly] = useState<number>(305000);
+  const [hipMode, setHipMode] = useState<HipMode>('escalonado');
   const [sgrMonths, setSgrMonths] = useState<number>(6);
   const [includeSgrCurrent, setIncludeSgrCurrent] = useState<boolean>(true);
+  const [includeCardUsd, setIncludeCardUsd] = useState<boolean>(true);
   const [extraIncome, setExtraIncome] = useState<number>(0);
   const [financingOpen, setFinancingOpen] = useState<boolean>(false);
 
@@ -61,9 +81,13 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
     const cols = flow.arsCols.map((col, idx) => {
       const isPartial = idx === 0 && col.ym === startYm;
       const bnaDue = isPartial ? 0 : bnaInstallment;
-      const hipDue = isPartial ? 0 : hipMonthly;
+      const hipDue = resolveHipDue(idx, isPartial, hipMode);
       const sgrDue = isPartial || sgrMonths === 0 || idx > sgrMonths ? 0 : sgrInstallment;
       const sgrCurrentDue = isPartial || !includeSgrCurrent ? 0 : 130000;
+      const cardUsdArs =
+        includeCardUsd && flow.cardDebtUsd > 0 && idx === 1 && flow.months[0] === startYm
+          ? Math.round(flow.cardDebtUsd * flow.usdRate * 100) / 100
+          : 0;
       const simFinancing = bnaDue + hipDue + sgrDue + sgrCurrentDue;
       const cobros = col.cobros + (isPartial ? 0 : extraIncome);
 
@@ -71,6 +95,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         cobros -
         col.pagosEfectivo -
         col.cuotasTarjeta -
+        cardUsdArs -
         col.deudasBancarias -
         simFinancing -
         col.otrosPagos -
@@ -88,6 +113,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         hipDue,
         sgrDue,
         sgrCurrentDue,
+        cardUsdArs,
         simFinancing,
         totalDebts: col.deudasBancarias + simFinancing,
         saldoInicial,
@@ -108,7 +134,20 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       currentMonthEnd: cols[0]?.saldoFinal ?? 0,
       horizonEnd: cols[cols.length - 1]?.saldoFinal ?? 0,
     };
-  }, [flow.arsCols, startYm, selectedBna, bnaDiscountPct, hipMonthly, sgrMonths, includeSgrCurrent, extraIncome]);
+  }, [
+    flow.arsCols,
+    flow.cardDebtUsd,
+    flow.usdRate,
+    flow.months,
+    startYm,
+    selectedBna,
+    bnaDiscountPct,
+    hipMode,
+    sgrMonths,
+    includeSgrCurrent,
+    includeCardUsd,
+    extraIncome,
+  ]);
 
   const q = searchQuery.trim().toLowerCase();
 
@@ -166,6 +205,23 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         dynamicSign: false,
         onClick: undefined as (() => void) | undefined,
       },
+      ...(simulation.cols.some((c) => Math.abs(c.cardUsdArs) > 0.005)
+        ? [
+            {
+              key: 'cardUsdArs',
+              label: `Pago tarjeta USD (en pesos · TC $ ${flow.usdRate})`,
+              book: 'tarjetas-usd' as DiarioBookId,
+              sourceTab: 'planificador' as string | undefined,
+              sourceTabLabel: 'Ir a Planificador' as string | undefined,
+              values: simulation.cols.map((c) => -c.cardUsdArs),
+              positive: false,
+              negative: true,
+              highlight: false,
+              dynamicSign: false,
+              onClick: undefined as (() => void) | undefined,
+            },
+          ]
+        : []),
       {
         key: 'deudasBancarias',
         label: 'Deudas bancarias registradas (Supervielle / Procrear)',
@@ -242,7 +298,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
     ];
     return !q ? list : list.filter((r) => r.label.toLowerCase().includes(q));
-  }, [simulation.cols, q]);
+  }, [simulation.cols, flow.usdRate, q]);
 
   const financingDetailRows = useMemo(
     () => [
@@ -331,6 +387,18 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         return fromDetail(flow.flowDetails.pagosEfectivo);
       case 'cuotasTarjeta':
         return fromDetail(flow.flowDetails.cuotasTarjeta);
+      case 'cardUsdArs':
+        return Math.abs(col.cardUsdArs) >= 0.005
+          ? [
+              {
+                id: `proj-card-usd-${idx}`,
+                concept: `Resumen tarjeta USD (USD ${flow.cardDebtUsd.toFixed(2)} × TC $ ${flow.usdRate})`,
+                detail: 'Cuenta 2.1.01.05 · Vencimiento enero',
+                amount: -col.cardUsdArs,
+                currency: 'ARS',
+              },
+            ]
+          : [];
       case 'deudasBancarias':
         return fromDetail(flow.flowDetails.deudasBancarias);
       case 'simFinancing':
@@ -358,7 +426,8 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         }
         if (Math.abs(col.cobros) >= 0.005) parts.push({ id: `proj-n-c-${idx}`, concept: 'Cobros proyectados', amount: col.cobros, currency: 'ARS' });
         if (Math.abs(col.pagosEfectivo) >= 0.005) parts.push({ id: `proj-n-p-${idx}`, concept: 'Pagos operativos', amount: -col.pagosEfectivo, currency: 'ARS' });
-        if (Math.abs(col.cuotasTarjeta) >= 0.005) parts.push({ id: `proj-n-t-${idx}`, concept: 'Tarjetas', amount: -col.cuotasTarjeta, currency: 'ARS' });
+        if (Math.abs(col.cuotasTarjeta) >= 0.005) parts.push({ id: `proj-n-t-${idx}`, concept: 'Tarjetas ARS', amount: -col.cuotasTarjeta, currency: 'ARS' });
+        if (Math.abs(col.cardUsdArs) >= 0.005) parts.push({ id: `proj-n-tusd-${idx}`, concept: 'Pago tarjeta USD (ARS)', amount: -col.cardUsdArs, currency: 'ARS' });
         if (Math.abs(col.deudasBancarias) >= 0.005) parts.push({ id: `proj-n-d-${idx}`, concept: 'Deudas bancarias registradas', amount: -col.deudasBancarias, currency: 'ARS' });
         if (Math.abs(col.simFinancing) >= 0.005) parts.push({ id: `proj-n-s-${idx}`, concept: 'Financiaciones a negociar', amount: -col.simFinancing, currency: 'ARS' });
         if (Math.abs(col.otrosPagos) >= 0.005) parts.push({ id: `proj-n-o-${idx}`, concept: 'Otros pagos previstos', amount: -col.otrosPagos, currency: 'ARS' });
@@ -425,20 +494,21 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
 
           <div className="space-y-2">
             <label htmlFor="proj-hip" className="block text-[11px] font-medium text-[var(--muted)]">
-              Hipotecario / Procrear (desde próx. mes)
+              Hipotecario / Procrear (Gesinco 17/12)
             </label>
             <select
               id="proj-hip"
-              value={hipMonthly}
-              onChange={(e) => setHipMonthly(Number(e.target.value))}
+              value={hipMode}
+              onChange={(e) => setHipMode(e.target.value as HipMode)}
               className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
             >
-              <option value={305000}>Al día: 1 cuota corriente/mes (~$ 305.000)</option>
-              <option value={610000}>Exigencia Gesinco: 2 cuotas/mes (~$ 610.000)</option>
-              <option value={0}>Sin incluir en simulación</option>
+              <option value="escalonado">Escalonado recomendado (Ene $126k · Feb-Abr $726k · May-Sep $600k · Oct+ $305k)</option>
+              <option value="gesinco2c">Exigencia Gesinco: 2 cuotas/mes (~$ 610.000)</option>
+              <option value="aldia">Al día: 1 cuota corriente/mes (~$ 305.000)</option>
+              <option value="none">Sin incluir en simulación</option>
             </select>
             <p className="text-[11px] text-[var(--muted)]">
-              El mes en curso mantiene la cuota 3/3 ya cargada en Deudas ($ 126.000).
+              Dic mantiene $ 126.000 en Deudas. Escalonado cubre mora 5c Personal + 8c Hipotecario.
             </p>
           </div>
 
@@ -491,6 +561,25 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
               />
             </div>
           </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5 text-[11px]">
+          <label className="flex cursor-pointer items-center gap-2 text-[var(--text)]">
+            <input
+              type="checkbox"
+              checked={includeCardUsd}
+              onChange={(e) => setIncludeCardUsd(e.target.checked)}
+              className="accent-[var(--navy)]"
+            />
+            <span>
+              Incluir pago tarjeta USD en enero (USD {flow.cardDebtUsd.toFixed(2)} = {formatArs(flow.cardDebtUsd * flow.usdRate)})
+            </span>
+          </label>
+          {flow.planZDeferred > 0 && (
+            <span className="text-[var(--muted)] tabular-nums">
+              Plan Z ciclo dic diferido (2/3): <strong className="text-[var(--green)]">+{formatArs(flow.planZDeferred)}</strong> de pulmón en enero
+            </span>
+          )}
         </div>
       </section>
 

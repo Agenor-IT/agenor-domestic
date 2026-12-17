@@ -597,6 +597,27 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   const resumen = selectResumenData(data);
   const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
   const accountById = new Map(data.accounts.map((a) => [a.id, a]));
+  const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+  const cycleStart = `${prevMonthYm(startYm)}-28`;
+  const planZCurrentCycleTxs = data.transactions.filter((tx) => {
+    if (tx.direction !== 'expense') return false;
+    if (tx.operationType === 'pago' || tx.operationType === 'pago_tarjeta') return false;
+    if ((tx.occurredOn ?? '') < cycleStart) return false;
+    if (!(tx.paymentMethod ?? '').toLowerCase().includes('tarjeta')) return false;
+    const desc = tx.description ?? '';
+    if (!/plan\s*z(eta)?/i.test(desc) || /devengamiento/i.test(desc)) return false;
+    const acc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
+    if (acc && isUsdAccount(acc)) return false;
+    return true;
+  });
+  const planZCurrentCycleTotal = round2(planZCurrentCycleTxs.reduce((s, tx) => s + tx.amount, 0));
+  const planZCuota1 = round2(planZCurrentCycleTotal / 3);
+  const planZDeferredRaw = round2(planZCurrentCycleTotal - planZCuota1);
+  const effectivePlanZDeferred =
+    months[0] === startYm && resumen.cardDebt > 0 ? Math.min(resumen.cardDebt, planZDeferredRaw) : 0;
+  const planZCuota2 = round2(effectivePlanZDeferred / 2);
+  const planZCuota3 = round2(effectivePlanZDeferred - planZCuota2);
 
   const usdActivityByMonth = new Map<string, { compraArs: number; compraUsd: number; egresoUsd: number }>();
   for (const entry of data.journalEntries) {
@@ -693,16 +714,23 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       .filter((p) => p.month === ym)
       .reduce((s, p) => s + (p.planned ?? p.total), 0);
 
+    const planZExtraForMonth =
+      months[0] === startYm
+        ? idx === 2
+          ? planZCuota2
+          : idx === 3
+          ? planZCuota3
+          : 0
+        : 0;
+
     const cuotasTarjeta =
       plannedCards > 0
         ? plannedCards
         : isCurrentPartial
         ? 0
-        : idx === 1
-        ? resumen.cardDebt > 0
-          ? resumen.cardDebt
-          : cardDebtDue + cardRecurringOpexForMonth(prevMonthYm(ym))
-        : cardDebtDue + cardRecurringOpexForMonth(prevMonthYm(ym));
+        : idx === 1 && months[0] === startYm && resumen.cardDebt > 0
+        ? round2(Math.max(0, resumen.cardDebt - effectivePlanZDeferred))
+        : round2(cardDebtDue + cardRecurringOpexForMonth(prevMonthYm(ym)) + planZExtraForMonth);
 
     const deudasBancarias = bankDebtDue;
 
@@ -740,16 +768,17 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     };
   });
 
-  const usdCols = months.map((ym) => {
+  const usdCols = months.map((ym, idx) => {
     const saldoInicial = runningUsd;
     const usdMonth = usdActivityByMonth.get(ym);
     const ingresosUsd = 0;
-    const egresosUsd = usdMonth?.egresoUsd ?? 0;
+    const cardDebtUsdDue = idx === 1 && months[0] === startYm ? resumen.cardDebtUsd : 0;
+    const egresosUsd = round2((usdMonth?.egresoUsd ?? 0) + cardDebtUsdDue);
     const compraUsd = usdMonth?.compraUsd ?? 0;
-    const neto = ingresosUsd - egresosUsd + compraUsd;
-    const saldoFinal = saldoInicial + neto;
+    const neto = round2(ingresosUsd - egresosUsd + compraUsd);
+    const saldoFinal = round2(saldoInicial + neto);
     runningUsd = saldoFinal;
-    return { ym, saldoInicial, ingresosUsd, egresosUsd, compraUsd, neto, saldoFinal, rate };
+    return { ym, saldoInicial, ingresosUsd, egresosUsd, cardDebtUsdDue, compraUsd, neto, saldoFinal, rate };
   });
 
   const bankDebtRows = data.debts
@@ -821,7 +850,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       .reduce((s, p) => s + (p.planned ?? p.total), 0);
     if (plannedCards > 0) return { mode: 'planned' as const, plannedCards };
     if (idx === 0 && ym === startYm) return { mode: 'partial_zero' as const, plannedCards: 0 };
-    if (idx === 1 && resumen.cardDebt > 0) return { mode: 'current_card_debt' as const, plannedCards: 0 };
+    if (idx === 1 && months[0] === startYm && resumen.cardDebt > 0) return { mode: 'current_card_debt' as const, plannedCards: 0 };
     return { mode: 'formula' as const, plannedCards: 0 };
   });
 
@@ -841,6 +870,27 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       sublabel: 'Saldo acumulado a vencer el mes próximo',
       values: cardModeByIdx.map((m) => (m.mode === 'current_card_debt' ? -resumen.cardDebt : 0)),
     });
+  }
+  if (effectivePlanZDeferred > 0 && cardModeByIdx[1]?.mode === 'current_card_debt') {
+    cuotasTarjetaDetail.push({
+      id: 'fc-tc-planz-defer',
+      label: 'Diferimiento Plan Z (3 cuotas sin interés)',
+      sublabel: `${planZCurrentCycleTxs.length} consumos del ciclo · 2/3 pasan a los próx. 2 vencimientos`,
+      values: months.map((_, idx) => (idx === 1 ? effectivePlanZDeferred : 0)),
+    });
+    if (cardModeByIdx.some((m, idx) => (idx === 2 || idx === 3) && m.mode === 'formula')) {
+      cuotasTarjetaDetail.push({
+        id: 'fc-tc-planz-future',
+        label: 'Plan Z ciclo actual · cuotas 2/3 y 3/3',
+        sublabel: '3 cuotas sin interés (diferido del resumen actual)',
+        values: months.map((_, idx) => {
+          if (cardModeByIdx[idx]?.mode !== 'formula') return 0;
+          if (idx === 2) return -planZCuota2;
+          if (idx === 3) return -planZCuota3;
+          return 0;
+        }),
+      });
+    }
   }
   for (const d of data.debts) {
     if (d.balance <= 0 || !d.terms || !isCardDebt(d)) continue;
@@ -895,6 +945,9 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     months,
     arsCols,
     usdCols,
+    cardDebtUsd: resumen.cardDebtUsd,
+    usdRate: rate,
+    planZDeferred: effectivePlanZDeferred,
     liquidAccountsArs: resumen.accountLiquidity.filter((a) => a.balanceUsd === 0),
     itemizedRows,
     bankDebtRows,
