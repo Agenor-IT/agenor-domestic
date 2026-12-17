@@ -52,4 +52,27 @@ describe('Lectura de avisos de Inicio',()=>{
     expect(items.some(i=>i.kind==='ipc' && i.dueDate==='2027-11-15')).toBe(true);
     expect(items.find(i=>i.id==='rem-1')?.completed).toBe(true);
   });
+  it('marca como pagado automáticamente el vencimiento de tarjeta si ya existe pago_tarjeta en el mes',()=>{
+    const items=buildAgendaItems({
+      today:'2026-12-17',
+      horizonDays:30,
+      expenses:[],
+      receipts:[],
+      bills:[],
+      debts:[],
+      cards:[{id:'c1',name:'Naranja X',closingDay:27,dueDay:10,status:'active'}],
+      transactions:[{
+        id:'tx-tc',
+        description:'[PAGO TARJETA] Naranja X',
+        amount:1517730.03,
+        direction:'expense',
+        paymentMethod:'C.A. Naranja',
+        occurredOn:'2026-12-10',
+        operationType:'pago_tarjeta',
+      }],
+    });
+    const due=items.find(i=>i.id==='card-due:c1:2026-12');
+    expect(due?.completed).toBe(true);
+    expect(due?.detail).toContain('Pagado el 2026-12-10');
+  });
 });

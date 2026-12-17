@@ -37,6 +37,7 @@ interface ResumenViewProps {
   onDrilldown?: (req: SourceDrilldownRequest) => void;
   agendaItems?: AgendaItem[];
   onToggleAgendaItem?: (id: string) => Promise<void> | void;
+  onRegisterAgendaPayment?: (item: AgendaItem) => void;
 }
 
 export const ResumenView: React.FC<ResumenViewProps> = ({
@@ -52,6 +53,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   onDrilldown,
   agendaItems = [],
   onToggleAgendaItem,
+  onRegisterAgendaPayment,
 }) => {
   const today = argentinaDate();
   const pendingAgenda = useMemo(
@@ -423,11 +425,18 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
               return (
                 <li key={item.id} className="flex items-center justify-between gap-3 py-2 text-xs">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    {onToggleAgendaItem && (
+                    {(onRegisterAgendaPayment || onToggleAgendaItem) && (
                       <button
                         type="button"
-                        onClick={() => void onToggleAgendaItem(item.id)}
-                        aria-label={`Marcar listo: ${item.title}`}
+                        onClick={() => {
+                          if (item.paymentPreset && onRegisterAgendaPayment) {
+                            onRegisterAgendaPayment(item);
+                          } else if (onToggleAgendaItem) {
+                            void onToggleAgendaItem(item.id);
+                          }
+                        }}
+                        title={item.paymentPreset && onRegisterAgendaPayment ? 'Registrar pago y asiento contable' : 'Marcar listo'}
+                        aria-label={`${item.paymentPreset && onRegisterAgendaPayment ? 'Registrar pago' : 'Marcar listo'}: ${item.title}`}
                         className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--muted)] text-transparent hover:border-[var(--navy)]"
                       >
                         <Check className="h-3 w-3" />

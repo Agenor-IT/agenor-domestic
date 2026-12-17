@@ -33,6 +33,7 @@ interface AgendaViewProps {
   customReminders: AgendaReminder[];
   completedIds: Set<string>;
   onToggleComplete: (id: string) => Promise<void> | void;
+  onRegisterPayment?: (item: AgendaItem) => void;
   onAddReminder: (reminder: Omit<AgendaReminder, 'id' | 'createdAt'>) => Promise<void>;
   onDeleteReminder: (id: string) => Promise<void>;
   onNavigate: (tab: string) => void;
@@ -81,6 +82,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   customReminders,
   completedIds,
   onToggleComplete,
+  onRegisterPayment,
   onAddReminder,
   onDeleteReminder,
   onNavigate,
@@ -497,9 +499,28 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       <td className="px-3.5 py-2.5 text-center">
                         <button
                           type="button"
-                          onClick={() => void onToggleComplete(item.id)}
+                          onClick={() => {
+                            if (!item.completed && item.paymentPreset && onRegisterPayment) {
+                              onRegisterPayment(item);
+                            } else {
+                              void onToggleComplete(item.id);
+                            }
+                          }}
                           aria-pressed={item.completed}
-                          aria-label={`${item.completed ? 'Marcar pendiente' : 'Marcar listo'}: ${item.title}`}
+                          title={
+                            !item.completed && item.paymentPreset && onRegisterPayment
+                              ? 'Registrar pago y asiento contable'
+                              : item.completed
+                              ? 'Marcar pendiente'
+                              : 'Marcar listo'
+                          }
+                          aria-label={`${
+                            !item.completed && item.paymentPreset && onRegisterPayment
+                              ? 'Registrar pago y asiento'
+                              : item.completed
+                              ? 'Marcar pendiente'
+                              : 'Marcar listo'
+                          }: ${item.title}`}
                           className={`inline-flex h-6 w-6 items-center justify-center rounded-full border transition-colors ${
                             item.completed
                               ? 'border-[var(--green)] bg-[var(--green)] text-white'

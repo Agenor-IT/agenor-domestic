@@ -51,7 +51,7 @@ import { SupabaseDomTransactionRepository } from './infrastructure/SupabaseDomTr
 import { SupabaseDomAccountingRepository } from './infrastructure/SupabaseDomAccountingRepository';
 import { SupabaseDomFixedAssetRepository } from './infrastructure/SupabaseDomFixedAssetRepository';
 import { SupabaseDomExpenseReceiptRepository } from './infrastructure/SupabaseDomExpenseReceiptRepository';
-import { buildAgendaItems, type AgendaReminder } from './application/home/HomeDueTasks';
+import { buildAgendaItems, type AgendaItem, type AgendaReminder } from './application/home/HomeDueTasks';
 import { supabaseDebtRepository } from '../deudas/infrastructure/supabaseDebtRepository';
 import { supabaseCreditorRepository } from '../acreedores/infrastructure/supabaseCreditorRepository';
 import { createDefaultPeriodFilter, PeriodFilterState } from './domain/shared/PeriodFilter';
@@ -359,6 +359,7 @@ export const App: React.FC = () => {
         receipts: receiptsQuery.data ?? [],
         bills: cashSnapshotQuery.data?.bills ?? [],
         debts: debtsQuery.data ?? [],
+        transactions,
         cards: cardsQuery.data ?? [],
         cardPlans: cashSnapshotQuery.data?.plans ?? [],
         ipcMonthlyRate,
@@ -370,6 +371,7 @@ export const App: React.FC = () => {
       receiptsQuery.data,
       cashSnapshotQuery.data,
       debtsQuery.data,
+      transactions,
       cardsQuery.data,
       ipcMonthlyRate,
       agendaRemindersQuery.data,
@@ -439,6 +441,27 @@ export const App: React.FC = () => {
   }, [transactionRepo, personaPadreId]);
 
   const [modalInitialData, setModalInitialData] = useState<Partial<TransactionSubmitData> | undefined>(undefined);
+  const [pendingAgendaItemId, setPendingAgendaItemId] = useState<string | null>(null);
+
+  const handleRegisterAgendaPayment = (item: AgendaItem) => {
+    if (item.kind === 'ipc') {
+      handleTabChange('configuracion');
+      return;
+    }
+    if (!item.paymentPreset || item.completed) {
+      void toggleAgendaItemComplete(item.id);
+      return;
+    }
+    setPendingAgendaItemId(item.id);
+    setReceiptDraft(null);
+    setEditingTransaction(null);
+    setModalInitialData({
+      ...item.paymentPreset,
+      occurredOn: item.dueDate <= argentinaDate() ? item.dueDate : argentinaDate(),
+    });
+    setTransactionModalMode('nuevo');
+    setIsTransactionModalOpen(true);
+  };
 
   const handleOpenNewTransactionModal = (forcedDirection?: 'income' | 'expense' | React.MouseEvent) => {
     const direction = (forcedDirection === 'income' || forcedDirection === 'expense') ? forcedDirection : undefined;
@@ -687,6 +710,13 @@ export const App: React.FC = () => {
     }
 
     invalidateAllDomesticQueries();
+    if (pendingAgendaItemId) {
+      const doneId = pendingAgendaItemId;
+      setPendingAgendaItemId(null);
+      if (!agendaCompletedSet.has(doneId)) {
+        void toggleAgendaItemComplete(doneId);
+      }
+    }
     setEditingTransaction(null);
     setTransactionModalMode('nuevo');
   };
@@ -1041,6 +1071,7 @@ export const App: React.FC = () => {
               onDrilldown={setDrilldownReq}
               agendaItems={agendaItems}
               onToggleAgendaItem={toggleAgendaItemComplete}
+              onRegisterAgendaPayment={handleRegisterAgendaPayment}
               isRefreshing={
                 journalQuery.isFetching ||
                 accountsLoading ||
@@ -1058,6 +1089,7 @@ export const App: React.FC = () => {
               customReminders={agendaRemindersQuery.data ?? []}
               completedIds={agendaCompletedSet}
               onToggleComplete={toggleAgendaItemComplete}
+              onRegisterPayment={handleRegisterAgendaPayment}
               onAddReminder={addAgendaReminder}
               onDeleteReminder={deleteAgendaReminder}
               onNavigate={handleTabChange}

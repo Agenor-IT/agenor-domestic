@@ -4,6 +4,7 @@ import { CardCashPlan, PendingBill, validPlanDate } from '../../domain/cashflow/
 import { billDueNotices } from '../../domain/cashflow/BillDueNotices';
 import { Money } from '../../domain/shared/Money';
 import { Debt, projectInstallments } from '../../../deudas/domain/debt';
+import type { TransactionItem } from '../../presentation/components/TransactionsPanel';
 
 export interface HomeDueTask { id:string; title:string; detail:string; dueDate:string; completed:boolean }
 export type AgendaItemKind = 'deuda' | 'tarjeta' | 'egreso' | 'ipc' | 'recordatorio';
@@ -14,11 +15,22 @@ export interface AgendaReminder {
   dueDate: string;
   createdAt?: string;
 }
+export interface AgendaPaymentPreset {
+  direction: 'expense';
+  operationType: 'pago' | 'pago_tarjeta' | 'compra';
+  paymentCondition: 'contado';
+  description: string;
+  counterparty: string;
+  amount: number;
+  linkedExpenseId?: string;
+  opNumber?: string;
+}
 export interface AgendaItem extends HomeDueTask {
   kind: AgendaItemKind;
   isProjected?: boolean;
   isManual?: boolean;
   actionTab?: string;
+  paymentPreset?: AgendaPaymentPreset;
 }
 export interface AgendaBuildInput {
   today: string;
@@ -27,6 +39,7 @@ export interface AgendaBuildInput {
   receipts: DomExpenseReceipt[];
   bills: PendingBill[];
   debts: Debt[];
+  transactions?: TransactionItem[];
   cards?: { id: string; name: string; closingDay: number; dueDay: number; status: string }[];
   cardPlans?: CardCashPlan[];
   ipcMonthlyRate?: number;
@@ -54,19 +67,73 @@ function nextMonthYm(ym: string): string {
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
 }
 
+function norm(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function findCardPaymentInMonth(
+  txs: TransactionItem[],
+  ym: string,
+  cardName?: string,
+  singleActiveCard?: boolean
+): TransactionItem | undefined {
+  const cardTokens = norm(cardName || '')
+    .split(/\s+/)
+    .filter((t) => t.length >= 4 && t !== 'tarjeta');
+  return txs.find((tx) => {
+    if (tx.operationType !== 'pago_tarjeta' || tx.occurredOn?.slice(0, 7) !== ym) return false;
+    if (singleActiveCard || cardTokens.length === 0) return true;
+    const hay = norm(`${tx.description} ${tx.counterparty || ''}`);
+    return cardTokens.some((t) => hay.includes(t));
+  });
+}
+
+function findDebtPaymentInMonth(
+  txs: TransactionItem[],
+  ym: string,
+  creditor: string
+): TransactionItem | undefined {
+  const tokens = norm(creditor)
+    .split(/\s+/)
+    .filter((t) => t.length >= 5 && t !== 'banco' && t !== 'tarjeta');
+  if (tokens.length === 0) return undefined;
+  return txs.find((tx) => {
+    if (tx.direction !== 'expense' || tx.occurredOn?.slice(0, 7) !== ym) return false;
+    if (tx.operationType === 'compra' && (tx.paymentMethod || '').toLowerCase().includes('tarjeta')) return false;
+    const hay = norm(`${tx.description} ${tx.counterparty || ''}`);
+    return tokens.some((t) => hay.includes(t));
+  });
+}
+
 export function buildAgendaItems(input: AgendaBuildInput): AgendaItem[] {
   const horizonDays = input.horizonDays ?? 90;
   const minDate = addDaysIso(input.today, -30);
   const maxDate = addDaysIso(input.today, horizonDays);
   const completed = input.completedIds ?? new Set<string>();
+  const txs = input.transactions ?? [];
+  const activeCards = (input.cards ?? []).filter((c) => c.status === 'active');
+  const singleActiveCard = activeCards.length <= 1;
+  const expensesById = new Map(input.expenses.map((e) => [e.id, e]));
   const items: AgendaItem[] = [];
 
   for (const t of buildHomeDueTasks(input.expenses, input.receipts, input.bills)) {
+    const isExpense = t.id.startsWith('expense:');
+    const expenseId = isExpense ? t.id.split(':')[1] : undefined;
+    const linkedExpense = expenseId ? expensesById.get(expenseId) : undefined;
     items.push({
       ...t,
       kind: 'egreso',
       actionTab: t.id.startsWith('bill:') ? 'planificador' : 'presupuesto-egresos',
       completed: completed.has(t.id),
+      paymentPreset: {
+        direction: 'expense',
+        operationType: 'compra',
+        paymentCondition: 'contado',
+        counterparty: linkedExpense?.supplierName || t.title,
+        description: t.title,
+        amount: linkedExpense?.baseMonthlyAmount ?? 0,
+        linkedExpenseId: linkedExpense?.id,
+      },
     });
   }
 
@@ -76,22 +143,37 @@ export function buildAgendaItems(input: AgendaBuildInput): AgendaItem[] {
       if (inst.dueOn < minDate || inst.dueOn > maxDate) continue;
       const id = `debt:${d.id}:${inst.number}:${inst.dueOn}`;
       const isProjected = d.status === 'projected';
+      const paidTx = !isProjected ? findDebtPaymentInMonth(txs, inst.dueOn.slice(0, 7), d.creditor) : undefined;
+      const instAmount = Math.round(inst.paymentCents) / 100;
+      const baseDetail = `${isProjected ? 'En negociación · ' : ''}${d.type} · ${Money.fromAmount(instAmount).toFormattedString()}`;
       items.push({
         id,
         kind: 'deuda',
         isProjected,
         actionTab: 'deudas',
         title: `${d.creditor} · Cuota ${inst.number}/${d.terms.months}`,
-        detail: `${isProjected ? 'En negociación · ' : ''}${d.type} · ${Money.fromAmount(inst.paymentCents / 100).toFormattedString()}`,
+        detail: paidTx ? `${baseDetail} · Pagado el ${paidTx.occurredOn}` : baseDetail,
         dueDate: inst.dueOn,
-        completed: completed.has(id),
+        completed: completed.has(id) || Boolean(paidTx),
+        paymentPreset: {
+          direction: 'expense',
+          operationType: 'pago',
+          paymentCondition: 'contado',
+          counterparty: d.creditor,
+          description: `Pago ${d.creditor} · Cuota ${inst.number}/${d.terms.months}`,
+          amount: instAmount,
+          opNumber: `${d.operationNumber || 'DEUDA'}-C${inst.number}`,
+        },
       });
     }
   }
 
   const coveredCardMonths = new Set<string>();
+  const cardsById = new Map((input.cards ?? []).map((c) => [c.id, c]));
   for (const plan of input.cardPlans ?? []) {
     coveredCardMonths.add(`${plan.cardId}:${plan.month}`);
+    const cardName = cardsById.get(plan.cardId)?.name || 'Tarjeta';
+    const paidCardTx = findCardPaymentInMonth(txs, plan.month, cardName, singleActiveCard);
     if (validDate(plan.closingDate) && plan.closingDate >= minDate && plan.closingDate <= maxDate) {
       const id = `card-plan-close:${plan.cardId}:${plan.month}`;
       items.push({
@@ -101,19 +183,31 @@ export function buildAgendaItems(input: AgendaBuildInput): AgendaItem[] {
         title: `Cierre tarjeta (${plan.month})`,
         detail: `Cierre de resumen programado`,
         dueDate: plan.closingDate,
-        completed: completed.has(id),
+        completed: completed.has(id) || Boolean(paidCardTx),
       });
     }
     if (validDate(plan.dueDate) && plan.dueDate >= minDate && plan.dueDate <= maxDate) {
       const id = `card-plan-due:${plan.cardId}:${plan.month}`;
+      const planAmt = plan.planned ?? plan.total;
       items.push({
         id,
         kind: 'tarjeta',
         actionTab: 'planificador',
         title: `Vencimiento tarjeta (${plan.month})`,
-        detail: `Resumen planificado · ${Money.fromAmount(plan.planned ?? plan.total).toFormattedString()}`,
+        detail: paidCardTx
+          ? `Pagado el ${paidCardTx.occurredOn} · ${Money.fromAmount(paidCardTx.amount).toFormattedString()}`
+          : `Resumen planificado · ${Money.fromAmount(planAmt).toFormattedString()}`,
         dueDate: plan.dueDate,
-        completed: completed.has(id),
+        completed: completed.has(id) || Boolean(paidCardTx),
+        paymentPreset: {
+          direction: 'expense',
+          operationType: 'pago_tarjeta',
+          paymentCondition: 'contado',
+          counterparty: cardName,
+          description: `Pago resumen ${cardName} (${plan.month})`,
+          amount: planAmt,
+          opNumber: `TC-${plan.month}`,
+        },
       });
     }
   }
@@ -125,10 +219,10 @@ export function buildAgendaItems(input: AgendaBuildInput): AgendaItem[] {
     agendaMonths.push(cursorYm);
     cursorYm = nextMonthYm(cursorYm);
   }
-  for (const card of input.cards ?? []) {
-    if (card.status !== 'active') continue;
+  for (const card of activeCards) {
     for (const ym of agendaMonths) {
       if (coveredCardMonths.has(`${card.id}:${ym}`)) continue;
+      const paidCardTx = findCardPaymentInMonth(txs, ym, card.name, singleActiveCard);
       const closeDate = clampDayInMonth(ym, card.closingDay);
       if (closeDate >= minDate && closeDate <= maxDate) {
         const id = `card-close:${card.id}:${ym}`;
@@ -139,7 +233,7 @@ export function buildAgendaItems(input: AgendaBuildInput): AgendaItem[] {
           title: `Cierre ${card.name}`,
           detail: `Cierre ciclo mensual (día ${card.closingDay})`,
           dueDate: closeDate,
-          completed: completed.has(id),
+          completed: completed.has(id) || Boolean(paidCardTx && closeDate < input.today),
         });
       }
       const dueDate = clampDayInMonth(ym, card.dueDay);
@@ -150,9 +244,20 @@ export function buildAgendaItems(input: AgendaBuildInput): AgendaItem[] {
           kind: 'tarjeta',
           actionTab: 'planificador',
           title: `Vencimiento ${card.name}`,
-          detail: `Vencimiento resumen mensual (día ${card.dueDay})`,
+          detail: paidCardTx
+            ? `Pagado el ${paidCardTx.occurredOn} · ${Money.fromAmount(paidCardTx.amount).toFormattedString()}`
+            : `Vencimiento resumen mensual (día ${card.dueDay})`,
           dueDate,
-          completed: completed.has(id),
+          completed: completed.has(id) || Boolean(paidCardTx),
+          paymentPreset: {
+            direction: 'expense',
+            operationType: 'pago_tarjeta',
+            paymentCondition: 'contado',
+            counterparty: card.name,
+            description: `Pago resumen ${card.name} (${ym})`,
+            amount: 0,
+            opNumber: `TC-${ym}`,
+          },
         });
       }
     }
