@@ -16,6 +16,7 @@ import { SourceDrilldownDrawer, type SourceDrilldownRequest } from './presentati
 
 // Lazy-loaded views and heavy modals
 const ResumenView = React.lazy(() => import('./presentation/components/site/ResumenView').then(m => ({ default: m.ResumenView })));
+const AgendaView = React.lazy(() => import('./presentation/components/site/AgendaView').then(m => ({ default: m.AgendaView })));
 const FlujoView = React.lazy(() => import('./presentation/components/site/FlujoView').then(m => ({ default: m.FlujoView })));
 const HistoricoView = React.lazy(() => import('./presentation/components/site/HistoricoView').then(m => ({ default: m.HistoricoView })));
 const PresupuestoView = React.lazy(() => import('./presentation/components/site/PresupuestoView').then(m => ({ default: m.PresupuestoView })));
@@ -48,6 +49,8 @@ import { CustomPaymentMethod } from './domain/shared/PaymentMethod';
 import { SupabaseDomTransactionRepository } from './infrastructure/SupabaseDomTransactionRepository';
 import { SupabaseDomAccountingRepository } from './infrastructure/SupabaseDomAccountingRepository';
 import { SupabaseDomFixedAssetRepository } from './infrastructure/SupabaseDomFixedAssetRepository';
+import { SupabaseDomExpenseReceiptRepository } from './infrastructure/SupabaseDomExpenseReceiptRepository';
+import { buildAgendaItems, type AgendaReminder } from './application/home/HomeDueTasks';
 import { supabaseDebtRepository } from '../deudas/infrastructure/supabaseDebtRepository';
 import { supabaseCreditorRepository } from '../acreedores/infrastructure/supabaseCreditorRepository';
 import { createDefaultPeriodFilter, PeriodFilterState } from './domain/shared/PeriodFilter';
@@ -177,6 +180,7 @@ export const App: React.FC = () => {
   const accountingRepo = useMemo(() => new SupabaseDomAccountingRepository(), []);
   const expenseRepo = useMemo(() => new SupabaseDomExpenseRepository(), []);
   const fixedAssetRepo = useMemo(() => new SupabaseDomFixedAssetRepository(), []);
+  const receiptRepo = useMemo(() => new SupabaseDomExpenseReceiptRepository(), []);
   const debtRepo = useMemo(() => supabaseDebtRepository(personaPadreId), [personaPadreId]);
   const creditorRepo = useMemo(() => supabaseCreditorRepository(personaPadreId), [personaPadreId]);
 
@@ -264,6 +268,48 @@ export const App: React.FC = () => {
   const ipcMonthlyRate = ipcRateQuery.data ?? 0;
   const ipcBaseYm = argentinaDate().slice(0, 7);
 
+  const receiptsQuery = useQuery({
+    queryKey: ['domestic', 'expense-receipts', personaPadreId],
+    queryFn: () => receiptRepo.list(personaPadreId).then((res) => res.items),
+  });
+
+  const agendaRemindersQuery = useQuery({
+    queryKey: ['domestic', 'agenda-reminders', personaPadreId],
+    queryFn: async (): Promise<AgendaReminder[]> => {
+      const { data, error } = await supabase
+        .from('dom_parameters')
+        .select('param_value')
+        .eq('persona_padre_id', personaPadreId)
+        .eq('param_key', 'agenda_reminders')
+        .maybeSingle();
+      if (error || !data?.param_value) return [];
+      const raw = (data.param_value as { items?: AgendaReminder[] })?.items;
+      return Array.isArray(raw) ? raw : [];
+    },
+  });
+
+  const agendaCompletedQuery = useQuery({
+    queryKey: ['domestic', 'agenda-completed', personaPadreId],
+    queryFn: async (): Promise<string[]> => {
+      const { data, error } = await supabase
+        .from('dom_parameters')
+        .select('param_value')
+        .eq('persona_padre_id', personaPadreId)
+        .eq('param_key', 'agenda_completed_ids')
+        .maybeSingle();
+      if (!error && data?.param_value) {
+        const raw = (data.param_value as { ids?: string[] })?.ids;
+        if (Array.isArray(raw)) return raw;
+      }
+      try {
+        const legacy = JSON.parse(localStorage.getItem(`dom_due_tasks_completed_${personaPadreId}`) || '[]');
+        return Array.isArray(legacy) ? legacy.filter((id): id is string => typeof id === 'string') : [];
+      } catch {
+        return [];
+      }
+    },
+  });
+
   const siteDataset = useMemo<DomesticSiteDataset>(() => ({
     accounts: dbAccounts,
     transactions,
@@ -295,6 +341,38 @@ export const App: React.FC = () => {
     ipcMonthlyRate,
     ipcBaseYm,
   ]);
+
+  const agendaCompletedSet = useMemo(
+    () => new Set(agendaCompletedQuery.data ?? []),
+    [agendaCompletedQuery.data]
+  );
+
+  const agendaItems = useMemo(
+    () =>
+      buildAgendaItems({
+        today: argentinaDate(),
+        horizonDays: 90,
+        expenses: dbExpenses,
+        receipts: receiptsQuery.data ?? [],
+        bills: cashSnapshotQuery.data?.bills ?? [],
+        debts: debtsQuery.data ?? [],
+        cards: cardsQuery.data ?? [],
+        cardPlans: cashSnapshotQuery.data?.plans ?? [],
+        ipcMonthlyRate,
+        customReminders: agendaRemindersQuery.data ?? [],
+        completedIds: agendaCompletedSet,
+      }),
+    [
+      dbExpenses,
+      receiptsQuery.data,
+      cashSnapshotQuery.data,
+      debtsQuery.data,
+      cardsQuery.data,
+      ipcMonthlyRate,
+      agendaRemindersQuery.data,
+      agendaCompletedSet,
+    ]
+  );
 
   const refreshAccounts = useCallback(() => {
     setAccountsLoading(true);
@@ -666,6 +744,74 @@ export const App: React.FC = () => {
     void queryClient.invalidateQueries({ queryKey: ['domestic', 'ipc-rate', personaPadreId] });
   };
 
+  const toggleAgendaItemComplete = async (id: string) => {
+    const next = new Set(agendaCompletedSet);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    const ids = [...next];
+    try {
+      localStorage.setItem(`dom_due_tasks_completed_${personaPadreId}`, JSON.stringify(ids));
+    } catch {
+      // Ignore storage quota issues
+    }
+    const { error } = await supabase
+      .from('dom_parameters')
+      .upsert(
+        {
+          persona_padre_id: personaPadreId,
+          param_key: 'agenda_completed_ids',
+          param_value: { ids },
+          description: 'Ítems completados de Agenda y Recordatorios',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'persona_padre_id,param_key' }
+      );
+    if (error) throw new Error(error.message);
+    void queryClient.invalidateQueries({ queryKey: ['domestic', 'agenda-completed', personaPadreId] });
+  };
+
+  const addAgendaReminder = async (reminder: Omit<AgendaReminder, 'id' | 'createdAt'>) => {
+    const current = agendaRemindersQuery.data ?? [];
+    const nextItem: AgendaReminder = {
+      ...reminder,
+      id: `rem:${crypto.randomUUID()}`,
+      createdAt: new Date().toISOString(),
+    };
+    const { error } = await supabase
+      .from('dom_parameters')
+      .upsert(
+        {
+          persona_padre_id: personaPadreId,
+          param_key: 'agenda_reminders',
+          param_value: { items: [...current, nextItem] },
+          description: 'Recordatorios personales de Agenda',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'persona_padre_id,param_key' }
+      );
+    if (error) throw new Error(error.message);
+    void queryClient.invalidateQueries({ queryKey: ['domestic', 'agenda-reminders', personaPadreId] });
+  };
+
+  const deleteAgendaReminder = async (id: string) => {
+    const current = agendaRemindersQuery.data ?? [];
+    const nextItems = current.filter((r) => r.id !== id);
+    const { error } = await supabase
+      .from('dom_parameters')
+      .upsert(
+        {
+          persona_padre_id: personaPadreId,
+          param_key: 'agenda_reminders',
+          param_value: { items: nextItems },
+          description: 'Recordatorios personales de Agenda',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'persona_padre_id,param_key' }
+      );
+    if (error) throw new Error(error.message);
+    void queryClient.invalidateQueries({ queryKey: ['domestic', 'agenda-reminders', personaPadreId] });
+  };
+
   const handleQuickTransfer = async (data: QuickTransferData) => {
     const accs = await accountingRepo.getAccounts(personaPadreId);
     const fromAcc = accs.find(a => a.id === data.fromAccountId && !a.isArchived);
@@ -890,6 +1036,8 @@ export const App: React.FC = () => {
               onOpenUsdExchange={() => setIsUsdModalOpen(true)}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
+              agendaItems={agendaItems}
+              onToggleAgendaItem={toggleAgendaItemComplete}
               isRefreshing={
                 journalQuery.isFetching ||
                 accountsLoading ||
@@ -897,6 +1045,26 @@ export const App: React.FC = () => {
                 fixedAssetsQuery.isFetching ||
                 cardsQuery.isFetching ||
                 cashSnapshotQuery.isFetching
+              }
+            />
+          )}
+          {currentTab === 'agenda' && (
+            <AgendaView
+              dataset={siteDataset}
+              receipts={receiptsQuery.data ?? []}
+              customReminders={agendaRemindersQuery.data ?? []}
+              completedIds={agendaCompletedSet}
+              onToggleComplete={toggleAgendaItemComplete}
+              onAddReminder={addAgendaReminder}
+              onDeleteReminder={deleteAgendaReminder}
+              onSaveIpcRate={saveIpcMonthlyRate}
+              onNavigate={handleTabChange}
+              onRefresh={invalidateAllDomesticQueries}
+              isRefreshing={
+                debtsQuery.isFetching ||
+                cardsQuery.isFetching ||
+                cashSnapshotQuery.isFetching ||
+                receiptsQuery.isFetching
               }
             />
           )}

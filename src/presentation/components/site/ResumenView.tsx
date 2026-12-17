@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Check, ListTodo, Search, X } from 'lucide-react';
+import type { AgendaItem } from '../../../application/home/HomeDueTasks';
 import {
   DiarioBookId,
   DomesticSiteDataset,
@@ -34,6 +35,8 @@ interface ResumenViewProps {
   onRefresh?: () => void;
   isRefreshing?: boolean;
   onDrilldown?: (req: SourceDrilldownRequest) => void;
+  agendaItems?: AgendaItem[];
+  onToggleAgendaItem?: (id: string) => Promise<void> | void;
 }
 
 export const ResumenView: React.FC<ResumenViewProps> = ({
@@ -47,7 +50,18 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   onRefresh,
   isRefreshing = false,
   onDrilldown,
+  agendaItems = [],
+  onToggleAgendaItem,
 }) => {
+  const today = argentinaDate();
+  const pendingAgenda = useMemo(
+    () => agendaItems.filter((item) => !item.completed).slice(0, 5),
+    [agendaItems]
+  );
+  const overdueCount = useMemo(
+    () => agendaItems.filter((item) => !item.completed && item.dueDate < today).length,
+    [agendaItems, today]
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [providerCurrency, setProviderCurrency] = useState<'ARS' | 'USD'>('ARS');
   const [providerSearch, setProviderSearch] = useState('');
@@ -374,6 +388,68 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           </p>
           <p className="mt-1 text-xs text-[var(--muted)]">Cobrado menos pagado en pesos</p>
         </div>
+      </section>
+
+      {/* Agenda y próximos vencimientos */}
+      <section aria-label="Agenda y próximos vencimientos" className="site-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ListTodo className="h-4 w-4 text-[var(--navy)]" />
+            <h2 className="text-base font-semibold text-[var(--text)]">
+              Agenda y próximos vencimientos
+            </h2>
+            {overdueCount > 0 && (
+              <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-rose-400">
+                {overdueCount} vencido{overdueCount === 1 ? '' : 's'}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('agenda')}
+            className="text-xs font-medium text-[var(--navy)] hover:underline cursor-pointer"
+          >
+            Ver agenda completa →
+          </button>
+        </div>
+        {pendingAgenda.length === 0 ? (
+          <p className="text-xs text-[var(--muted)]">
+            No tenés vencimientos ni recordatorios pendientes próximos.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[var(--line)]">
+            {pendingAgenda.map((item) => {
+              const isOverdue = item.dueDate < today;
+              return (
+                <li key={item.id} className="flex items-center justify-between gap-3 py-2 text-xs">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {onToggleAgendaItem && (
+                      <button
+                        type="button"
+                        onClick={() => void onToggleAgendaItem(item.id)}
+                        aria-label={`Marcar listo: ${item.title}`}
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--muted)] text-transparent hover:border-[var(--navy)]"
+                      >
+                        <Check className="h-3 w-3" />
+                      </button>
+                    )}
+                    <span className="truncate font-medium text-[var(--text)]">{item.title}</span>
+                    <span className="hidden truncate text-[var(--muted)] sm:inline">
+                      · {item.detail}
+                    </span>
+                  </div>
+                  <span
+                    className={`shrink-0 tabular-nums font-medium ${
+                      isOverdue ? 'text-[var(--red)]' : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    {formatDateShort(item.dueDate)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       {/* Flujo de caja & Deudas */}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
+  ListTodo,
   TrendingUp,
   History,
   Calculator,
@@ -48,6 +49,7 @@ export interface NavigationItem {
 
 export const NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
+  { id: 'agenda', label: 'Agenda y Recordatorios', icon: ListTodo },
   { id: 'flujo', label: 'Flujo de caja', icon: TrendingUp },
   { id: 'historico', label: 'Histórico', icon: History },
   { id: 'presupuesto', label: 'Presupuesto', icon: Calculator },
