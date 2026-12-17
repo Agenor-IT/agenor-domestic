@@ -322,9 +322,136 @@ describe('SiteAnalyticsSelectors', () => {
       expect(normalizedDetail).toBe(expected);
     }
 
+    // Plan Z deferral attaches underlying card cycle subItems
+    const planZDeferRow = flow.flowDetails.cuotasTarjeta.find((r) => r.id === 'fc-tc-planz-defer');
+    expect(planZDeferRow?.subItems).toHaveLength(1);
+    expect(planZDeferRow?.subItems?.[0].amount).toBe(-150000);
+
     // Card USD balance (u$s 50) appears in January outflows
     expect(flow.cardDebtUsd).toBe(50);
     expect(flow.usdCols[1].cardDebtUsdDue).toBe(50);
     expect(flow.usdCols[1].egresosUsd).toBe(50);
+  });
+
+  it('discounts real cash/bank spending from Azar, Ocio and Almacén budgets and populates subItems', () => {
+    const ds: DomesticSiteDataset = {
+      ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      expenses: [
+        {
+          id: '16',
+          personaPadreId: 1,
+          supplierName: 'Azar',
+          concept: 'Lotería, Quini 6 y Brinco',
+          category: 'Ocio y Entretenimiento',
+          expenseType: 'proyectado',
+          defaultPaymentMethod: 'cash',
+          baseMonthlyAmount: 30000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+        {
+          id: '18',
+          personaPadreId: 1,
+          supplierName: 'Ocio y Entretenimiento',
+          concept: 'Salidas, eventos, clases y libros',
+          category: 'Ocio y Entretenimiento',
+          expenseType: 'proyectado',
+          defaultPaymentMethod: 'cash',
+          baseMonthlyAmount: 100000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+        {
+          id: '17',
+          personaPadreId: 1,
+          supplierName: 'Almacén y Consumos Menores',
+          concept: 'Almacén, panadería y gastos varios en efectivo',
+          category: 'Alimentación & Hogar',
+          expenseType: 'proyectado',
+          defaultPaymentMethod: 'cash',
+          baseMonthlyAmount: 50000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+      ],
+      transactions: [
+        {
+          id: 'tx-azar-1',
+          description: '[EGRESO] Jugada de lotería Quini 6',
+          amount: 16000,
+          direction: 'expense',
+          paymentMethod: 'C.A. Naranja',
+          occurredOn: '2026-12-14',
+          counterparty: 'Lotería Quini 6',
+          operationType: 'compra',
+        },
+        {
+          id: 'tx-azar-2',
+          description: '[EGRESO] Juego lotería',
+          amount: 20000,
+          direction: 'expense',
+          paymentMethod: 'Caja Efectivo',
+          occurredOn: '2026-12-12',
+          counterparty: 'Lotería',
+          operationType: 'compra',
+        },
+        {
+          id: 'tx-ocio-1',
+          description: '[EGRESO] Clase de bachata',
+          amount: 7000,
+          direction: 'expense',
+          paymentMethod: 'C.A. Naranja',
+          occurredOn: '2026-12-15',
+          counterparty: 'Clase de bachata',
+          operationType: 'compra',
+        },
+        {
+          id: 'tx-ocio-2',
+          description: '[EGRESO] Despedida de año con gente de Ninjitsu',
+          amount: 26000,
+          direction: 'expense',
+          paymentMethod: 'Caja Efectivo',
+          occurredOn: '2026-12-11',
+          counterparty: 'Ninjitsu',
+          operationType: 'compra',
+        },
+        {
+          id: 'tx-alm-1',
+          description: 'Compra en panadería',
+          amount: 2000,
+          direction: 'expense',
+          paymentMethod: 'Caja Efectivo',
+          occurredOn: '2026-12-16',
+          counterparty: 'Panadería',
+          operationType: 'compra',
+        },
+        {
+          id: 'tx-alm-2',
+          description: '[EGRESO] Compra en almacén',
+          amount: 10000,
+          direction: 'expense',
+          paymentMethod: 'C.A. Naranja',
+          occurredOn: '2026-12-08',
+          counterparty: 'Almacén',
+          operationType: 'compra',
+        },
+      ],
+    };
+
+    const flow = selectFlowProjection(ds, '2026-12', ['2026-12', '2027-01']);
+    // Remaining in 2026-12: Azar 0 (36k spent >= 30k), Ocio 67k (100k - 33k), Almacén 38k (50k - 12k) => 105k
+    expect(flow.arsCols[0].pagosEfectivo).toBe(105000);
+    expect(flow.arsCols[1].pagosEfectivo).toBe(180000);
+
+    const azarRow = flow.flowDetails.pagosEfectivo.find((r) => r.id === 'fc-e-16');
+    const ocioRow = flow.flowDetails.pagosEfectivo.find((r) => r.id === 'fc-e-18');
+    const almRow = flow.flowDetails.pagosEfectivo.find((r) => r.id === 'fc-e-17');
+
+    expect(Math.abs(azarRow?.values[0] ?? -1)).toBe(0);
+    expect(azarRow?.subItems).toHaveLength(2);
+    expect(ocioRow?.values[0]).toBe(-67000);
+    expect(ocioRow?.subItems).toHaveLength(2);
+    expect(almRow?.values[0]).toBe(-38000);
+    expect(almRow?.subItems).toHaveLength(2);
   });
 });

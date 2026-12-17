@@ -13,17 +13,12 @@ interface FlujoProyectadoPanelProps {
   onNavigateTab?: (tab: string) => void;
 }
 
-const BNA_PRESETS = [
-  { id: '120|14|UVA', label: '120c UVA · 14% TNA (BNA Regularización)', months: 120, tna: 14 },
-  { id: '120|12|UVA', label: '120c UVA · 12% TNA (BNA con haberes)', months: 120, tna: 12 },
-  { id: '96|29|ARS', label: '96c Pesos · 29% TNA (BNA Tarjetas Digital)', months: 96, tna: 29 },
-  { id: '60|29|ARS', label: '60c Pesos · 29% TNA (Pesos mediano plazo)', months: 60, tna: 29 },
-  { id: '48|35|ARS', label: '48c Pesos · 35% TNA (Escenario exigente)', months: 48, tna: 35 },
-  { id: '36|35|ARS', label: '36c Pesos · 35% TNA (Escenario duro)', months: 36, tna: 35 },
-  { id: '0|0|NONE', label: 'Sin incluir refinanciación BNA', months: 0, tna: 0 },
-] as const;
-
-type HipMode = 'escalonado' | 'gesinco2c' | 'aldia' | 'none';
+const DEFAULT_BNA_PRINCIPAL = 19655000;
+const DEFAULT_BNA_MONTHS = 120;
+const DEFAULT_BNA_TNA = 14;
+const DEFAULT_SGR_MONTHS = 6;
+const DEFAULT_SGR_INSTALLMENT = 157103.37;
+const DEFAULT_SGR_CURRENT = 130000;
 
 function calcFrenchPmt(tnaPct: number, months: number, principal: number): number {
   if (months <= 0 || principal <= 0) return 0;
@@ -32,21 +27,12 @@ function calcFrenchPmt(tnaPct: number, months: number, principal: number): numbe
   return (principal * (r * Math.pow(1 + r, months))) / (Math.pow(1 + r, months) - 1);
 }
 
-function resolveHipDue(idx: number, isPartial: boolean, mode: HipMode): number {
+function resolveEscalonadoHipDue(idx: number, isPartial: boolean): number {
   if (isPartial) return 0;
-  switch (mode) {
-    case 'escalonado':
-      if (idx === 1) return 126000;
-      if (idx >= 2 && idx <= 4) return 726000;
-      if (idx >= 5 && idx <= 9) return 600000;
-      return 305000;
-    case 'gesinco2c':
-      return 610000;
-    case 'aldia':
-      return 305000;
-    case 'none':
-      return 0;
-  }
+  if (idx === 1) return 126000;
+  if (idx >= 2 && idx <= 4) return 726000;
+  if (idx >= 5 && idx <= 9) return 600000;
+  return 305000;
 }
 
 export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
@@ -57,42 +43,26 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
   onOpenInDiario,
   onNavigateTab,
 }) => {
-  const [bnaPresetId, setBnaPresetId] = useState<string>('120|14|UVA');
-  const [bnaDiscountPct, setBnaDiscountPct] = useState<number>(0);
-  const [hipMode, setHipMode] = useState<HipMode>('escalonado');
-  const [sgrMonths, setSgrMonths] = useState<number>(6);
-  const [includeSgrCurrent, setIncludeSgrCurrent] = useState<boolean>(true);
-  const [includeCardUsd, setIncludeCardUsd] = useState<boolean>(true);
-  const [extraIncome, setExtraIncome] = useState<number>(0);
   const [financingOpen, setFinancingOpen] = useState<boolean>(false);
 
-  const selectedBna = useMemo(
-    () => BNA_PRESETS.find((p) => p.id === bnaPresetId) ?? BNA_PRESETS[0],
-    [bnaPresetId]
-  );
-
   const simulation = useMemo(() => {
-    const bnaPrincipal = 19655000 * (1 - bnaDiscountPct / 100);
-    const bnaInstallment = calcFrenchPmt(selectedBna.tna, selectedBna.months, bnaPrincipal);
-    const sgrInstallment = sgrMonths === 6 ? 157103.37 : sgrMonths === 12 ? 83934.92 : 0;
-
+    const bnaInstallment = calcFrenchPmt(DEFAULT_BNA_TNA, DEFAULT_BNA_MONTHS, DEFAULT_BNA_PRINCIPAL);
     let running = flow.arsCols[0]?.saldoInicial ?? 0;
 
     const cols = flow.arsCols.map((col, idx) => {
       const isPartial = idx === 0 && col.ym === startYm;
       const bnaDue = isPartial ? 0 : bnaInstallment;
-      const hipDue = resolveHipDue(idx, isPartial, hipMode);
-      const sgrDue = isPartial || sgrMonths === 0 || idx > sgrMonths ? 0 : sgrInstallment;
-      const sgrCurrentDue = isPartial || !includeSgrCurrent ? 0 : 130000;
+      const hipDue = resolveEscalonadoHipDue(idx, isPartial);
+      const sgrDue = isPartial || idx > DEFAULT_SGR_MONTHS ? 0 : DEFAULT_SGR_INSTALLMENT;
+      const sgrCurrentDue = isPartial ? 0 : DEFAULT_SGR_CURRENT;
       const cardUsdArs =
-        includeCardUsd && flow.cardDebtUsd > 0 && idx === 1 && flow.months[0] === startYm
+        flow.cardDebtUsd > 0 && idx === 1 && flow.months[0] === startYm
           ? Math.round(flow.cardDebtUsd * flow.usdRate * 100) / 100
           : 0;
       const simFinancing = bnaDue + hipDue + sgrDue + sgrCurrentDue;
-      const cobros = col.cobros + (isPartial ? 0 : extraIncome);
 
       const neto =
-        cobros -
+        col.cobros -
         col.pagosEfectivo -
         col.cuotasTarjeta -
         cardUsdArs -
@@ -108,7 +78,6 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
 
       return {
         ...col,
-        cobros,
         bnaDue,
         hipDue,
         sgrDue,
@@ -134,20 +103,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       currentMonthEnd: cols[0]?.saldoFinal ?? 0,
       horizonEnd: cols[cols.length - 1]?.saldoFinal ?? 0,
     };
-  }, [
-    flow.arsCols,
-    flow.cardDebtUsd,
-    flow.usdRate,
-    flow.months,
-    startYm,
-    selectedBna,
-    bnaDiscountPct,
-    hipMode,
-    sgrMonths,
-    includeSgrCurrent,
-    includeCardUsd,
-    extraIncome,
-  ]);
+  }, [flow.arsCols, flow.cardDebtUsd, flow.usdRate, flow.months, startYm]);
 
   const q = searchQuery.trim().toLowerCase();
 
@@ -168,7 +124,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
       {
         key: 'cobros',
-        label: 'Cobros proyectados (histórico + extra)',
+        label: 'Cobros proyectados',
         book: 'ingresos' as DiarioBookId,
         sourceTab: 'presupuesto-editor',
         sourceTabLabel: 'Editar ingresos',
@@ -304,17 +260,17 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
     () => [
       {
         id: 'sim-bna',
-        label: `Banco Nación (${selectedBna.months > 0 ? `${selectedBna.months}c · quita ${bnaDiscountPct}%` : 'sin incluir'})`,
+        label: `Banco Nación (${DEFAULT_BNA_MONTHS}c UVA · ${DEFAULT_BNA_TNA}% TNA)`,
         values: simulation.cols.map((c) => -c.bnaDue),
       },
       {
         id: 'sim-hip',
-        label: 'Banco Hipotecario / Procrear (cuota corriente)',
+        label: 'Banco Hipotecario / Procrear (plan escalonado)',
         values: simulation.cols.map((c) => -c.hipDue),
       },
       {
         id: 'sim-sgr',
-        label: `Garantizar SGR (${sgrMonths > 0 ? `mora ${sgrMonths}c` : 'sin incluir'})`,
+        label: `Garantizar SGR (mora ${DEFAULT_SGR_MONTHS}c)`,
         values: simulation.cols.map((c) => -c.sgrDue),
       },
       {
@@ -323,7 +279,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         values: simulation.cols.map((c) => -c.sgrCurrentDue),
       },
     ],
-    [simulation.cols, selectedBna, bnaDiscountPct, sgrMonths]
+    [simulation.cols]
   );
 
   const filteredFinancingRows = useMemo(
@@ -331,21 +287,23 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
     [financingDetailRows, q]
   );
 
-  const baseNextIncome = flow.arsCols[1]?.cobros ?? flow.arsCols[0]?.cobros ?? 0;
-
   const buildProjectedItems = (rowKey: string, idx: number): SourceBreakdownItem[] => {
     const col = simulation.cols[idx];
     if (!col) return [];
-    const fromDetail = (rows: typeof flow.flowDetails.cobros) =>
+    const fromDetail = (rows: typeof flow.flowDetails.cobros): SourceBreakdownItem[] =>
       rows
         .filter((r) => Math.abs(r.values[idx] ?? 0) >= 0.005)
-        .map((r) => ({
-          id: `${rowKey}-${r.id}-${idx}`,
-          concept: r.label,
-          detail: r.sublabel,
-          amount: r.values[idx],
-          currency: 'ARS' as const,
-        }));
+        .map((r) => {
+          const attachSub = r.subItems && r.subItems.length > 0 && (rowKey !== 'pagosEfectivo' || idx === 0);
+          return {
+            id: `${rowKey}-${r.id}-${idx}`,
+            concept: r.label,
+            detail: r.sublabel,
+            amount: r.values[idx],
+            currency: 'ARS' as const,
+            ...(attachSub ? { subItems: r.subItems, subItemsTitle: r.subItemsTitle } : {}),
+          };
+        });
 
     switch (rowKey) {
       case 'saldoInicial':
@@ -369,20 +327,8 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
             currency: 'ARS',
           },
         ];
-      case 'cobros': {
-        const items = fromDetail(flow.flowDetails.cobros);
-        const isPartial = idx === 0 && col.ym === startYm;
-        if (!isPartial && extraIncome > 0) {
-          items.push({
-            id: `proj-extra-inc-${idx}`,
-            concept: 'Ingresos extra simulados',
-            detail: 'Ajuste de simulación',
-            amount: extraIncome,
-            currency: 'ARS',
-          });
-        }
-        return items;
-      }
+      case 'cobros':
+        return fromDetail(flow.flowDetails.cobros);
       case 'pagosEfectivo':
         return fromDetail(flow.flowDetails.pagosEfectivo);
       case 'cuotasTarjeta':
@@ -442,147 +388,6 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Controles de simulación financiera */}
-      <section className="site-card p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-2.5">
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--text)]">
-              Simulador de Presupuesto y Financiaciones de Deudas
-            </h2>
-            <p className="text-xs text-[var(--muted)]">
-              Combina tu presupuesto operativo y tarjetas con posibles refinanciaciones de BNA, Hipotecario y Garantizar SGR.
-            </p>
-          </div>
-          <span className="rounded-full border border-[var(--line)] bg-[var(--bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)]">
-            Base BNA verificada: hasta 120c UVA / 96c tarjetas
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-2">
-            <label htmlFor="proj-bna-preset" className="block text-[11px] font-medium text-[var(--muted)]">
-              Banco Nación ($ 19.655.000 BCRA)
-            </label>
-            <select
-              id="proj-bna-preset"
-              value={bnaPresetId}
-              onChange={(e) => setBnaPresetId(e.target.value)}
-              className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
-            >
-              {BNA_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-            <div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--muted)]">Quita de intereses BNA:</span>
-                <span className="font-semibold tabular-nums text-[var(--text)]">{bnaDiscountPct}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={40}
-                step={5}
-                value={bnaDiscountPct}
-                onChange={(e) => setBnaDiscountPct(Number(e.target.value))}
-                className="mt-1 w-full accent-[var(--navy)]"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="proj-hip" className="block text-[11px] font-medium text-[var(--muted)]">
-              Hipotecario / Procrear (Gesinco 17/12)
-            </label>
-            <select
-              id="proj-hip"
-              value={hipMode}
-              onChange={(e) => setHipMode(e.target.value as HipMode)}
-              className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
-            >
-              <option value="escalonado">Escalonado recomendado (Ene $126k · Feb-Abr $726k · May-Sep $600k · Oct+ $305k)</option>
-              <option value="gesinco2c">Exigencia Gesinco: 2 cuotas/mes (~$ 610.000)</option>
-              <option value="aldia">Al día: 1 cuota corriente/mes (~$ 305.000)</option>
-              <option value="none">Sin incluir en simulación</option>
-            </select>
-            <p className="text-[11px] text-[var(--muted)]">
-              Dic mantiene $ 126.000 en Deudas. Escalonado cubre mora 5c Personal + 8c Hipotecario.
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="proj-sgr" className="block text-[11px] font-medium text-[var(--muted)]">
-              Garantizar SGR ($ 865.345,07 mora)
-            </label>
-            <select
-              id="proj-sgr"
-              value={sgrMonths}
-              onChange={(e) => setSgrMonths(Number(e.target.value))}
-              className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
-            >
-              <option value={6}>6 cuotas ofrecidas ($ 157.103,37/mes)</option>
-              <option value={12}>12 cuotas solicitadas ($ 83.934,92/mes)</option>
-              <option value={0}>Sin incluir mora SGR</option>
-            </select>
-            <label className="flex cursor-pointer items-start gap-2 pt-0.5 text-[11px] text-[var(--text)]">
-              <input
-                type="checkbox"
-                checked={includeSgrCurrent}
-                onChange={(e) => setIncludeSgrCurrent(e.target.checked)}
-                className="mt-0.5 accent-[var(--navy)]"
-              />
-              <span>Sumar cuota corriente préstamo avalado (+ $ 130.000/mes)</span>
-            </label>
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="proj-extra-inc" className="block text-[11px] font-medium text-[var(--muted)]">
-              Ingresos extra mensuales (próx. meses)
-            </label>
-            <div className="rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 py-2 text-xs tabular-nums text-[var(--text)]">
-              {formatArs(baseNextIncome)} + <span className="font-semibold text-[var(--green)]">{formatArs(extraIncome)}</span>
-            </div>
-            <div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--muted)]">Ajustar ingreso extra:</span>
-                <span className="font-semibold tabular-nums text-[var(--green)]">{formatArs(extraIncome)}</span>
-              </div>
-              <input
-                id="proj-extra-inc"
-                type="range"
-                min={0}
-                max={1500000}
-                step={50000}
-                value={extraIncome}
-                onChange={(e) => setExtraIncome(Number(e.target.value))}
-                className="mt-1 w-full accent-[var(--navy)]"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5 text-[11px]">
-          <label className="flex cursor-pointer items-center gap-2 text-[var(--text)]">
-            <input
-              type="checkbox"
-              checked={includeCardUsd}
-              onChange={(e) => setIncludeCardUsd(e.target.checked)}
-              className="accent-[var(--navy)]"
-            />
-            <span>
-              Incluir pago tarjeta USD en enero (USD {flow.cardDebtUsd.toFixed(2)} = {formatArs(flow.cardDebtUsd * flow.usdRate)})
-            </span>
-          </label>
-          {flow.planZDeferred > 0 && (
-            <span className="text-[var(--muted)] tabular-nums">
-              Plan Z ciclo dic diferido (2/3): <strong className="text-[var(--green)]">+{formatArs(flow.planZDeferred)}</strong> de pulmón en enero
-            </span>
-          )}
-        </div>
-      </section>
-
       {/* 4 KPIs de viabilidad */}
       <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <div className="site-hero-card p-4">

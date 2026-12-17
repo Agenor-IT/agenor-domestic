@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, ExternalLink, Eye, Filter, Search, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronRight, ExternalLink, Eye, Filter, Search, X } from 'lucide-react';
 import {
   DIARIO_BOOKS,
   DiarioBookId,
@@ -21,6 +21,8 @@ export interface SourceBreakdownItem {
   amount: number;
   currency?: 'ARS' | 'USD';
   transactionId?: string;
+  subItems?: SourceBreakdownItem[];
+  subItemsTitle?: string;
 }
 
 export interface SourceDrilldownRequest {
@@ -84,6 +86,7 @@ export const SourceDrilldownDrawer: React.FC<SourceDrilldownDrawerProps> = ({
   const [activeSearch, setActiveSearch] = useState('');
   const [activeOnlyTax, setActiveOnlyTax] = useState(false);
   const [localQuery, setLocalQuery] = useState('');
+  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!request) return;
@@ -92,6 +95,7 @@ export const SourceDrilldownDrawer: React.FC<SourceDrilldownDrawerProps> = ({
     setActiveSearch(request.search ?? '');
     setActiveOnlyTax(Boolean(request.onlyTax));
     setLocalQuery('');
+    setExpandedItemId(null);
   }, [request]);
 
   useEffect(() => {
@@ -211,9 +215,26 @@ export const SourceDrilldownDrawer: React.FC<SourceDrilldownDrawerProps> = ({
       key: 'concept',
       label: 'Concepto',
       sortValue: (item) => item.concept,
-      render: (item) => (
-        <span className="font-medium text-[var(--text)]">{item.concept}</span>
-      ),
+      render: (item) =>
+        item.subItems && item.subItems.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setExpandedItemId((prev) => (prev === item.id ? null : item.id))}
+            className="flex items-center gap-1.5 text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+          >
+            {expandedItemId === item.id ? (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{item.concept}</span>
+            <span className="rounded bg-[#1b2437] px-1.5 py-0.5 text-[10px] font-medium text-[#a2baff]">
+              {item.subItems.length} mov.
+            </span>
+          </button>
+        ) : (
+          <span className="font-medium text-[var(--text)]">{item.concept}</span>
+        ),
     },
     {
       key: 'detail',
@@ -598,6 +619,95 @@ export const SourceDrilldownDrawer: React.FC<SourceDrilldownDrawerProps> = ({
                   </div>
                 }
               />
+
+              {(() => {
+                const expandedItem = filteredItems.find(
+                  (i) => i.id === expandedItemId && i.subItems && i.subItems.length > 0
+                );
+                if (!expandedItem || !expandedItem.subItems) return null;
+                const subItems = expandedItem.subItems;
+                const subTotal = subItems.reduce((s, si) => s + si.amount, 0);
+                return (
+                  <div className="site-card overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--table-head,#202633)] px-4 py-2.5">
+                      <div>
+                        <h4 className="text-xs font-semibold text-[var(--text)]">
+                          {expandedItem.subItemsTitle || `Detalle de ${expandedItem.concept}`}
+                        </h4>
+                        <p className="text-[11px] text-[var(--muted)]">
+                          {subItems.length} {subItems.length === 1 ? 'movimiento real' : 'movimientos reales'} · Total:{' '}
+                          <span className="font-semibold tabular-nums text-[var(--text)]">
+                            {formatAmount(subTotal)}
+                          </span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedItemId(null)}
+                        aria-label="Cerrar sub-detalle"
+                        className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-[var(--line)] bg-[var(--table-head,#202633)]/60 text-[11px] font-medium text-[var(--muted)]">
+                            <th className="px-3.5 py-2 text-left">Fecha</th>
+                            <th className="px-3.5 py-2 text-left">Concepto</th>
+                            <th className="px-3.5 py-2 text-left">Detalle / Medio</th>
+                            <th className="px-3.5 py-2 text-right">Importe</th>
+                            <th className="px-2 py-2 text-right" />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {subItems.map((si) => {
+                            const subTx = si.transactionId ? txById.get(si.transactionId) : undefined;
+                            const fmt = (si.currency ?? resolvedCurrency) === 'USD' ? formatUsd : formatArs;
+                            return (
+                              <tr
+                                key={si.id}
+                                className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]"
+                              >
+                                <td className="px-3.5 py-2 whitespace-nowrap text-[var(--muted)]">
+                                  {si.date ? formatDateShort(si.date) : '—'}
+                                </td>
+                                <td className="px-3.5 py-2 font-medium text-[var(--text)]">{si.concept}</td>
+                                <td className="px-3.5 py-2 text-[var(--muted)]">{si.detail || '—'}</td>
+                                <td
+                                  className={`px-3.5 py-2 text-right font-semibold tabular-nums whitespace-nowrap ${
+                                    si.amount > 0
+                                      ? 'text-[var(--green)]'
+                                      : si.amount < 0
+                                      ? 'text-[var(--red)]'
+                                      : 'text-[var(--muted)]'
+                                  }`}
+                                >
+                                  {fmt(si.amount)}
+                                </td>
+                                <td className="px-2 py-2 text-right">
+                                  {subTx && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onViewTransaction(subTx)}
+                                      title="Ver detalle completo de la operación"
+                                      aria-label="Ver operación"
+                                      className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--navy)]"
+                                    >
+                                      <Eye className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           ) : (
             <>

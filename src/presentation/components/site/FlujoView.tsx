@@ -193,13 +193,17 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     const fromDetail = (rows: typeof flow.flowDetails.cobros): SourceBreakdownItem[] =>
       rows
         .filter((r) => Math.abs(r.values[idx] ?? 0) >= 0.005)
-        .map((r) => ({
-          id: `real-${rowKey}-${r.id}-${idx}`,
-          concept: r.label,
-          detail: r.sublabel,
-          amount: r.values[idx],
-          currency: 'ARS' as const,
-        }));
+        .map((r) => {
+          const attachSub = r.subItems && r.subItems.length > 0 && (rowKey !== 'pagosEfectivo' || idx === 0);
+          return {
+            id: `real-${rowKey}-${r.id}-${idx}`,
+            concept: r.label,
+            detail: r.sublabel,
+            amount: r.values[idx],
+            currency: 'ARS' as const,
+            ...(attachSub ? { subItems: r.subItems, subItemsTitle: r.subItemsTitle } : {}),
+          };
+        });
 
     switch (rowKey) {
       case 'saldoInicial':
@@ -771,7 +775,8 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                                   sourceKindLabel: sec.title,
                                   currency: 'ARS',
                                   items:
-                                    Math.abs(v) >= 0.005
+                                    Math.abs(v) >= 0.005 ||
+                                    (item.subItems && item.subItems.length > 0 && (sec.key !== 'pagosEfectivo' || i === 0))
                                       ? [
                                           {
                                             id: `${item.id}-${ym}`,
@@ -779,6 +784,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                                             detail: item.sublabel,
                                             amount: v,
                                             currency: 'ARS',
+                                            ...(item.subItems && item.subItems.length > 0 && (sec.key !== 'pagosEfectivo' || i === 0)
+                                              ? { subItems: item.subItems, subItemsTitle: item.subItemsTitle }
+                                              : {}),
                                           },
                                         ]
                                       : [],

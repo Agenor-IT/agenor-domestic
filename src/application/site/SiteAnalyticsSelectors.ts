@@ -202,6 +202,7 @@ function resolveVentureProjectedAmount(v: DomVentureDTO, ym: string, transaction
 
 function matchesExpenseTx(e: DomExpenseDTO, tx: TransactionItem): boolean {
   if (tx.direction !== 'expense' || tx.amount <= 0) return false;
+  if (tx.operationType === 'pago_tarjeta') return false;
   const haystack = normalizeText(`${tx.counterparty || ''} ${tx.description}`);
   const sup = normalizeText(e.supplierName);
   const con = normalizeText(e.concept);
@@ -217,6 +218,48 @@ function matchesExpenseTx(e: DomExpenseDTO, tx: TransactionItem): boolean {
   if (sup.includes('hostinger')) return haystack.includes('hostinger');
   if (sup.includes('openai')) return haystack.includes('openai') || haystack.includes('chatgpt');
   if (sup.includes('tusfacturas')) return haystack.includes('tusfacturas');
+  if (sup.includes('azar') || con.includes('loteria')) {
+    return (
+      haystack.includes('loteria') ||
+      haystack.includes('quini') ||
+      haystack.includes('brinco') ||
+      haystack.includes('azar') ||
+      haystack.includes('telekino') ||
+      haystack.includes('loto')
+    );
+  }
+  if (sup.includes('ocio') || sup.includes('entretenimiento') || con.includes('entretenimiento')) {
+    return (
+      haystack.includes('bachata') ||
+      haystack.includes('salsa') ||
+      haystack.includes('ninjitsu') ||
+      haystack.includes('running') ||
+      haystack.includes('despedida') ||
+      haystack.includes('joda') ||
+      haystack.includes('evento') ||
+      haystack.includes('cine') ||
+      haystack.includes('cafeteria') ||
+      /\bcafe(s)?\b/.test(haystack) ||
+      haystack.includes('libro') ||
+      haystack.includes('libreria') ||
+      haystack.includes('ocio') ||
+      haystack.includes('entretenimiento') ||
+      haystack.includes('salida')
+    );
+  }
+  if (sup.includes('almacen') || con.includes('almacen') || con.includes('panaderia')) {
+    return (
+      haystack.includes('almacen') ||
+      haystack.includes('panaderia') ||
+      haystack.includes('panificado') ||
+      haystack.includes('bizcochitos') ||
+      haystack.includes('leche') ||
+      haystack.includes('verduleria') ||
+      haystack.includes('carniceria') ||
+      haystack.includes('kiosco') ||
+      haystack.includes('despensa')
+    );
+  }
   const tokens = sup.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((t) => t.length >= 5);
   return tokens.some((t) => haystack.includes(t));
 }
@@ -283,6 +326,25 @@ function classifyTransactionCategory(
   if (isTaxOrPerception(haystack)) return 'Impuestos';
   if (haystack.includes('nafta') || haystack.includes('shell') || haystack.includes('ramonda') || haystack.includes('amortiguador')) {
     return 'Vehículo y Combustible';
+  }
+  if (
+    haystack.includes('loteria') ||
+    haystack.includes('quini') ||
+    haystack.includes('brinco') ||
+    haystack.includes('bachata') ||
+    haystack.includes('salsa') ||
+    haystack.includes('ninjitsu') ||
+    haystack.includes('running') ||
+    haystack.includes('despedida') ||
+    haystack.includes('joda') ||
+    haystack.includes('evento') ||
+    haystack.includes('cine') ||
+    haystack.includes('cafeteria') ||
+    haystack.includes('libro') ||
+    haystack.includes('libreria') ||
+    haystack.includes('ocio')
+  ) {
+    return 'Ocio y Entretenimiento';
   }
   if (haystack.includes('ajuste') || haystack.includes('arqueo')) return 'Ajustes y Reconciliación Contable';
   return acc?.code === '5.1.01.02' ? 'Alimentación & Hogar' : 'Varios';
@@ -689,16 +751,18 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
         return s + resolveVentureProjectedAmount(v, ym, data.transactions);
       }, 0);
 
-    const pagosEfectivo = data.expenses
-      .filter((e) => e.status === 'activo' && isCashOrBankExpense(e))
-      .reduce((s, e) => {
-        const projected = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym);
-        if (!isCurrentPartial) return s + projected;
-        const paidInMonth = monthCashTxs
-          .filter((tx) => matchesExpenseTx(e, tx))
-          .reduce((acc, tx) => acc + tx.amount, 0);
-        return s + Math.max(0, projected - paidInMonth);
-      }, 0);
+    const pagosEfectivo = round2(
+      data.expenses
+        .filter((e) => e.status === 'activo' && isCashOrBankExpense(e))
+        .reduce((s, e) => {
+          const projected = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym);
+          if (!isCurrentPartial) return s + projected;
+          const paidInMonth = monthCashTxs
+            .filter((tx) => matchesExpenseTx(e, tx))
+            .reduce((acc, tx) => acc + tx.amount, 0);
+          return s + Math.max(0, round2(projected - paidInMonth));
+        }, 0)
+    );
 
     let cardDebtDue = 0;
     cardDebtScheduleById.forEach((perMonth) => {
@@ -793,7 +857,14 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       };
     });
 
-  type FlowDetailRow = { id: string; label: string; sublabel?: string; values: number[] };
+  type FlowDetailRow = {
+    id: string;
+    label: string;
+    sublabel?: string;
+    values: number[];
+    subItems?: BreakdownLineItem[];
+    subItemsTitle?: string;
+  };
 
   const cobrosDetail: FlowDetailRow[] = data.ventures
     .filter((v) => v.status === 'activo')
@@ -821,26 +892,51 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
         )
       : [];
 
+  const formatShortPesos = (n: number): string =>
+    `$ ${n.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
   const pagosEfectivoDetail: FlowDetailRow[] = data.expenses
     .filter((e) => e.status === 'activo' && isCashOrBankExpense(e))
     .map((e) => {
       const firstProjected = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, months[0] ?? startYm);
-      const paidFirstMonth =
+      const matchedFirstMonthTxs =
         months[0] === startYm
-          ? firstMonthCashTxs.filter((tx) => matchesExpenseTx(e, tx)).reduce((acc, tx) => acc + tx.amount, 0)
-          : 0;
-      const firstPending = Math.max(0, firstProjected - paidFirstMonth);
+          ? firstMonthCashTxs
+              .filter((tx) => matchesExpenseTx(e, tx))
+              .sort((a, b) => (b.occurredOn || '').localeCompare(a.occurredOn || ''))
+          : [];
+      const paidFirstMonth = round2(matchedFirstMonthTxs.reduce((acc, tx) => acc + tx.amount, 0));
+      const firstPending = Math.max(0, round2(firstProjected - paidFirstMonth));
+      const subItems: BreakdownLineItem[] = matchedFirstMonthTxs.map((tx) => ({
+        id: `fc-e-${e.id}-tx-${tx.id}`,
+        concept: tx.description,
+        detail: tx.counterparty || tx.paymentMethod || 'Movimiento registrado',
+        date: tx.occurredOn,
+        amount: -tx.amount,
+        currency: 'ARS',
+        transactionId: tx.id,
+      }));
+      const sublabel =
+        months[0] === startYm && paidFirstMonth > 0
+          ? firstPending > 0
+            ? `${e.concept} · presup. ${formatShortPesos(firstProjected)} − gastado ${formatShortPesos(paidFirstMonth)} en ${startYm}`
+            : `${e.concept} · presupuesto cubierto/excedido (${formatShortPesos(paidFirstMonth)} gastado en ${startYm})`
+          : e.concept;
+
       return {
         id: `fc-e-${e.id}`,
         label: e.supplierName,
-        sublabel:
-          months[0] === startYm && paidFirstMonth > 0
-            ? `${e.concept} (ya abonado en ${startYm})`
-            : e.concept,
+        sublabel,
         values: months.map((ym, idx) => {
           if (idx === 0 && ym === startYm) return -firstPending;
           return -getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym);
         }),
+        ...(subItems.length > 0
+          ? {
+              subItems,
+              subItemsTitle: `Consumos reales imputados en ${startYm} (${e.supplierName})`,
+            }
+          : {}),
       };
     });
 
@@ -872,11 +968,28 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     });
   }
   if (effectivePlanZDeferred > 0 && cardModeByIdx[1]?.mode === 'current_card_debt') {
+    const planZSubItems: BreakdownLineItem[] = [...planZCurrentCycleTxs]
+      .sort((a, b) => (b.occurredOn || '').localeCompare(a.occurredOn || ''))
+      .map((tx) => ({
+        id: `fc-tc-planz-tx-${tx.id}`,
+        concept: tx.description,
+        detail: tx.counterparty || tx.paymentMethod || 'Tarjeta de Crédito',
+        date: tx.occurredOn,
+        amount: -tx.amount,
+        currency: 'ARS',
+        transactionId: tx.id,
+      }));
     cuotasTarjetaDetail.push({
       id: 'fc-tc-planz-defer',
       label: 'Diferimiento Plan Z (3 cuotas sin interés)',
       sublabel: `${planZCurrentCycleTxs.length} consumos del ciclo · 2/3 pasan a los próx. 2 vencimientos`,
       values: months.map((_, idx) => (idx === 1 ? effectivePlanZDeferred : 0)),
+      ...(planZSubItems.length > 0
+        ? {
+            subItems: planZSubItems,
+            subItemsTitle: 'Consumos Plan Z del ciclo actual (base del diferimiento 2/3)',
+          }
+        : {}),
     });
     if (cardModeByIdx.some((m, idx) => (idx === 2 || idx === 3) && m.mode === 'formula')) {
       cuotasTarjetaDetail.push({
@@ -970,6 +1083,8 @@ export interface BreakdownLineItem {
   amount: number;
   currency?: 'ARS' | 'USD';
   transactionId?: string;
+  subItems?: BreakdownLineItem[];
+  subItemsTitle?: string;
 }
 
 export function selectHistoricalCellItems(
