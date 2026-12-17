@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { DiarioBookId, selectFlowProjection } from '../../../application/site/SiteAnalyticsSelectors';
 import { formatMonthLabel } from '../../../domain/shared/PeriodFilter';
 import { SiteDetailsAccordion, formatArs } from './SitePrimitives';
-import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
+import type { SourceBreakdownItem, SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 interface FlujoProyectadoPanelProps {
   flow: ReturnType<typeof selectFlowProjection>;
@@ -27,6 +27,100 @@ function calcFrenchPmt(tnaPct: number, months: number, principal: number): numbe
   if (months <= 0 || principal <= 0) return 0;
   const r = tnaPct / 100 / 12;
   if (r === 0) return principal / months;
+  const buildProjectedItems = (rowKey: string, idx: number): SourceBreakdownItem[] => {
+    const col = simulation.cols[idx];
+    if (!col) return [];
+    const fromDetail = (rows: typeof flow.flowDetails.cobros) =>
+      rows
+        .filter((r) => Math.abs(r.values[idx] ?? 0) >= 0.005)
+        .map((r) => ({
+          id: `${rowKey}-${r.id}-${idx}`,
+          concept: r.label,
+          detail: r.sublabel,
+          amount: r.values[idx],
+          currency: 'ARS' as const,
+        }));
+
+    switch (rowKey) {
+      case 'saldoInicial':
+        if (idx === 0) {
+          return flow.liquidAccountsArs
+            .filter((a) => Math.abs(a.balanceArs) >= 0.005)
+            .map((a) => ({
+              id: `proj-liq-${a.code}`,
+              concept: a.name,
+              detail: `Cuenta ${a.code} · Liquidez real al inicio`,
+              amount: a.balanceArs,
+              currency: 'ARS' as const,
+            }));
+        }
+        return [
+          {
+            id: `proj-prev-end-${idx}`,
+            concept: 'Saldo final proyectado del mes anterior',
+            detail: formatMonthLabel(flow.months[idx - 1], 'long'),
+            amount: col.saldoInicial,
+            currency: 'ARS',
+          },
+        ];
+      case 'cobros': {
+        const items = fromDetail(flow.flowDetails.cobros);
+        const isPartial = idx === 0 && col.ym === startYm;
+        if (!isPartial && extraIncome > 0) {
+          items.push({
+            id: `proj-extra-inc-${idx}`,
+            concept: 'Ingresos extra simulados',
+            detail: 'Ajuste de simulación',
+            amount: extraIncome,
+            currency: 'ARS',
+          });
+        }
+        return items;
+      }
+      case 'pagosEfectivo':
+        return fromDetail(flow.flowDetails.pagosEfectivo);
+      case 'cuotasTarjeta':
+        return fromDetail(flow.flowDetails.cuotasTarjeta);
+      case 'deudasBancarias':
+        return fromDetail(flow.flowDetails.deudasBancarias);
+      case 'simFinancing':
+        return financingDetailRows
+          .filter((r) => Math.abs(r.values[idx] ?? 0) >= 0.005)
+          .map((r) => ({
+            id: `proj-${r.id}-${idx}`,
+            concept: r.label,
+            detail: 'Escenario de refinanciación seleccionado',
+            amount: r.values[idx],
+            currency: 'ARS' as const,
+          }));
+      case 'otrosPagos':
+        return fromDetail(flow.flowDetails.otrosPagos);
+      case 'neto':
+      case 'saldoFinal': {
+        const parts: SourceBreakdownItem[] = [];
+        if (rowKey === 'saldoFinal') {
+          parts.push({
+            id: `proj-sf-si-${idx}`,
+            concept: 'Saldo inicial del mes',
+            amount: col.saldoInicial,
+            currency: 'ARS',
+          });
+        }
+        if (Math.abs(col.cobros) >= 0.005) parts.push({ id: `proj-n-c-${idx}`, concept: 'Cobros proyectados', amount: col.cobros, currency: 'ARS' });
+        if (Math.abs(col.pagosEfectivo) >= 0.005) parts.push({ id: `proj-n-p-${idx}`, concept: 'Pagos operativos', amount: -col.pagosEfectivo, currency: 'ARS' });
+        if (Math.abs(col.cuotasTarjeta) >= 0.005) parts.push({ id: `proj-n-t-${idx}`, concept: 'Tarjetas', amount: -col.cuotasTarjeta, currency: 'ARS' });
+        if (Math.abs(col.deudasBancarias) >= 0.005) parts.push({ id: `proj-n-d-${idx}`, concept: 'Deudas bancarias registradas', amount: -col.deudasBancarias, currency: 'ARS' });
+        if (Math.abs(col.simFinancing) >= 0.005) parts.push({ id: `proj-n-s-${idx}`, concept: 'Financiaciones a negociar', amount: -col.simFinancing, currency: 'ARS' });
+        if (Math.abs(col.otrosPagos) >= 0.005) parts.push({ id: `proj-n-o-${idx}`, concept: 'Otros pagos previstos', amount: -col.otrosPagos, currency: 'ARS' });
+        if (Math.abs(col.compraUsdArs) >= 0.005) parts.push({ id: `proj-n-u-${idx}`, concept: 'Compra de dólares', amount: -col.compraUsdArs, currency: 'ARS' });
+        if (Math.abs(col.reintegroImpuestos) >= 0.005) parts.push({ id: `proj-n-r-${idx}`, concept: 'Reintegro impuestos', amount: col.reintegroImpuestos, currency: 'ARS' });
+        return parts;
+      }
+      default:
+        return [];
+    }
+  };
+
   return (principal * (r * Math.pow(1 + r, months))) / (Math.pow(1 + r, months) - 1);
 }
 
@@ -115,6 +209,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
   const summaryRows = useMemo(() => {
     const list = [
       {
+        key: 'saldoInicial',
         label: 'Saldo inicial',
         book: 'bancos' as DiarioBookId,
         sourceTab: undefined as string | undefined,
@@ -127,6 +222,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         onClick: undefined as (() => void) | undefined,
       },
       {
+        key: 'cobros',
         label: 'Cobros proyectados (histórico + extra)',
         book: 'ingresos' as DiarioBookId,
         sourceTab: 'presupuesto-editor',
@@ -139,6 +235,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         onClick: undefined as (() => void) | undefined,
       },
       {
+        key: 'pagosEfectivo',
         label: 'Pagos operativos (efectivo y transferencia)',
         book: 'egresos' as DiarioBookId,
         sourceTab: 'presupuesto-editor',
@@ -151,6 +248,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         onClick: undefined as (() => void) | undefined,
       },
       {
+        key: 'cuotasTarjeta',
         label: 'Pagos de tarjeta de crédito (resumen y cuotas)',
         book: 'tarjetas' as DiarioBookId,
         sourceTab: 'planificador',
@@ -163,6 +261,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         onClick: undefined as (() => void) | undefined,
       },
       {
+        key: 'deudasBancarias',
         label: 'Deudas bancarias registradas (Supervielle / Procrear)',
         book: 'deudas' as DiarioBookId,
         sourceTab: 'deudas',
@@ -175,6 +274,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         onClick: undefined as (() => void) | undefined,
       },
       {
+        key: 'simFinancing',
         label: 'Financiaciones a negociar (BNA / Hipotecario / SGR)',
         book: 'deudas' as DiarioBookId,
         sourceTab: 'deudas',
@@ -194,6 +294,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       ...(simulation.cols.some((c) => Math.abs(c.otrosPagos) > 0.005)
         ? [
             {
+              key: 'otrosPagos',
               label: 'Otros pagos previstos en pesos',
               book: 'egresos' as DiarioBookId,
               sourceTab: 'planificador',
@@ -208,6 +309,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
           ]
         : []),
       {
+        key: 'neto',
         label: 'Flujo neto proyectado',
         book: 'bancos' as DiarioBookId,
         sourceTab: undefined as string | undefined,
@@ -220,6 +322,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         onClick: undefined as (() => void) | undefined,
       },
       {
+        key: 'saldoFinal',
         label: 'Saldo final proyectado',
         book: 'bancos' as DiarioBookId,
         sourceTab: undefined as string | undefined,
@@ -267,6 +370,100 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
   );
 
   const baseNextIncome = flow.arsCols[1]?.cobros ?? flow.arsCols[0]?.cobros ?? 0;
+
+  const buildProjectedItems = (rowKey: string, idx: number): SourceBreakdownItem[] => {
+    const col = simulation.cols[idx];
+    if (!col) return [];
+    const fromDetail = (rows: typeof flow.flowDetails.cobros) =>
+      rows
+        .filter((r) => Math.abs(r.values[idx] ?? 0) >= 0.005)
+        .map((r) => ({
+          id: `${rowKey}-${r.id}-${idx}`,
+          concept: r.label,
+          detail: r.sublabel,
+          amount: r.values[idx],
+          currency: 'ARS' as const,
+        }));
+
+    switch (rowKey) {
+      case 'saldoInicial':
+        if (idx === 0) {
+          return flow.liquidAccountsArs
+            .filter((a) => Math.abs(a.balanceArs) >= 0.005)
+            .map((a) => ({
+              id: `proj-liq-${a.code}`,
+              concept: a.name,
+              detail: `Cuenta ${a.code} · Liquidez real al inicio`,
+              amount: a.balanceArs,
+              currency: 'ARS' as const,
+            }));
+        }
+        return [
+          {
+            id: `proj-prev-end-${idx}`,
+            concept: 'Saldo final proyectado del mes anterior',
+            detail: formatMonthLabel(flow.months[idx - 1], 'long'),
+            amount: col.saldoInicial,
+            currency: 'ARS',
+          },
+        ];
+      case 'cobros': {
+        const items = fromDetail(flow.flowDetails.cobros);
+        const isPartial = idx === 0 && col.ym === startYm;
+        if (!isPartial && extraIncome > 0) {
+          items.push({
+            id: `proj-extra-inc-${idx}`,
+            concept: 'Ingresos extra simulados',
+            detail: 'Ajuste de simulación',
+            amount: extraIncome,
+            currency: 'ARS',
+          });
+        }
+        return items;
+      }
+      case 'pagosEfectivo':
+        return fromDetail(flow.flowDetails.pagosEfectivo);
+      case 'cuotasTarjeta':
+        return fromDetail(flow.flowDetails.cuotasTarjeta);
+      case 'deudasBancarias':
+        return fromDetail(flow.flowDetails.deudasBancarias);
+      case 'simFinancing':
+        return financingDetailRows
+          .filter((r) => Math.abs(r.values[idx] ?? 0) >= 0.005)
+          .map((r) => ({
+            id: `proj-${r.id}-${idx}`,
+            concept: r.label,
+            detail: 'Escenario de refinanciación seleccionado',
+            amount: r.values[idx],
+            currency: 'ARS' as const,
+          }));
+      case 'otrosPagos':
+        return fromDetail(flow.flowDetails.otrosPagos);
+      case 'neto':
+      case 'saldoFinal': {
+        const parts: SourceBreakdownItem[] = [];
+        if (rowKey === 'saldoFinal') {
+          parts.push({
+            id: `proj-sf-si-${idx}`,
+            concept: 'Saldo inicial del mes',
+            amount: col.saldoInicial,
+            currency: 'ARS',
+          });
+        }
+        if (Math.abs(col.cobros) >= 0.005) parts.push({ id: `proj-n-c-${idx}`, concept: 'Cobros proyectados', amount: col.cobros, currency: 'ARS' });
+        if (Math.abs(col.pagosEfectivo) >= 0.005) parts.push({ id: `proj-n-p-${idx}`, concept: 'Pagos operativos', amount: -col.pagosEfectivo, currency: 'ARS' });
+        if (Math.abs(col.cuotasTarjeta) >= 0.005) parts.push({ id: `proj-n-t-${idx}`, concept: 'Tarjetas', amount: -col.cuotasTarjeta, currency: 'ARS' });
+        if (Math.abs(col.deudasBancarias) >= 0.005) parts.push({ id: `proj-n-d-${idx}`, concept: 'Deudas bancarias registradas', amount: -col.deudasBancarias, currency: 'ARS' });
+        if (Math.abs(col.simFinancing) >= 0.005) parts.push({ id: `proj-n-s-${idx}`, concept: 'Financiaciones a negociar', amount: -col.simFinancing, currency: 'ARS' });
+        if (Math.abs(col.otrosPagos) >= 0.005) parts.push({ id: `proj-n-o-${idx}`, concept: 'Otros pagos previstos', amount: -col.otrosPagos, currency: 'ARS' });
+        if (Math.abs(col.compraUsdArs) >= 0.005) parts.push({ id: `proj-n-u-${idx}`, concept: 'Compra de dólares', amount: -col.compraUsdArs, currency: 'ARS' });
+        if (Math.abs(col.reintegroImpuestos) >= 0.005) parts.push({ id: `proj-n-r-${idx}`, concept: 'Reintegro impuestos', amount: col.reintegroImpuestos, currency: 'ARS' });
+        return parts;
+      }
+      default:
+        return [];
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -520,6 +717,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
                               month: ym,
                               sourceTab: row.sourceTab,
                               sourceTabLabel: row.sourceTabLabel,
+                              sourceKindLabel: 'Simulación de flujo proyectado',
+                              currency: 'ARS',
+                              items: buildProjectedItems(row.key, idx),
                             })
                           }
                           className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
@@ -589,6 +789,20 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
                               month: ym,
                               sourceTab: 'deudas',
                               sourceTabLabel: 'Ir a Deudas',
+                              sourceKindLabel: 'Simulación de financiación',
+                              currency: 'ARS',
+                              items:
+                                Math.abs(v) >= 0.005
+                                  ? [
+                                      {
+                                        id: `${item.id}-${ym}`,
+                                        concept: item.label,
+                                        detail: 'Cuota simulada del escenario actual',
+                                        amount: v,
+                                        currency: 'ARS',
+                                      },
+                                    ]
+                                  : [],
                             })
                           }
                           className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"

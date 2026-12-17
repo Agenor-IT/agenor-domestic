@@ -584,6 +584,20 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
                                   search: searchTerm,
                                   sourceTab: sec.sourceTab,
                                   sourceTabLabel: sec.sourceTabLabel,
+                                  sourceKindLabel: sec.title,
+                                  currency: 'ARS',
+                                  items:
+                                    Math.abs(v) >= 0.005
+                                      ? [
+                                          {
+                                            id: `${item.id}-${ym}`,
+                                            concept: item.label,
+                                            detail: item.sublabel,
+                                            amount: v,
+                                            currency: 'ARS',
+                                          },
+                                        ]
+                                      : [],
                                 })
                               }
                               className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"

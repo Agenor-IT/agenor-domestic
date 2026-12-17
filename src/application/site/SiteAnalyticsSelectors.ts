@@ -895,6 +895,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     months,
     arsCols,
     usdCols,
+    liquidAccountsArs: resumen.accountLiquidity.filter((a) => a.balanceUsd === 0),
     itemizedRows,
     bankDebtRows,
     flowDetails: {
@@ -905,6 +906,146 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       otrosPagos: otrosPagosDetail,
     },
   };
+}
+
+export interface BreakdownLineItem {
+  id: string;
+  concept: string;
+  detail?: string;
+  category?: string;
+  date?: string;
+  amount: number;
+  currency?: 'ARS' | 'USD';
+  transactionId?: string;
+}
+
+export function selectHistoricalCellItems(
+  data: DomesticSiteDataset,
+  opts: { kind: 'income' | 'expense' | 'net' | 'tax'; month: string; category?: string }
+): BreakdownLineItem[] {
+  const accountById = new Map(data.accounts.map((a) => [a.id, a]));
+  const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
+  const { expenseCategoryMatcher, ventureCategoryMatcher } = buildCategoryMatchers(data);
+  const items: BreakdownLineItem[] = [];
+
+  for (const tx of data.transactions) {
+    if (tx.occurredOn?.slice(0, 7) !== opts.month) continue;
+    const acc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
+    const cat = classifyTransactionCategory(tx, acc, ventureCategoryMatcher, expenseCategoryMatcher);
+
+    if (tx.direction === 'income' && tx.operationType !== 'cobro') {
+      if (opts.kind !== 'income' && opts.kind !== 'net') continue;
+      if (opts.category && cat !== opts.category) continue;
+      items.push({
+        id: `hist-inc-${tx.id}`,
+        concept: tx.description,
+        detail: tx.counterparty || tx.paymentMethod || 'Ingreso registrado',
+        category: cat,
+        date: tx.occurredOn,
+        amount: tx.amount,
+        currency: 'ARS',
+        transactionId: tx.id,
+      });
+    } else if (
+      tx.direction === 'expense' &&
+      tx.operationType !== 'pago' &&
+      tx.operationType !== 'pago_tarjeta'
+    ) {
+      if (opts.kind === 'income') continue;
+      const isUsd = Boolean(acc && isUsdAccount(acc));
+      const amtArs = isUsd ? tx.amount * rate : tx.amount;
+      if (opts.kind === 'tax' && !isTaxOrPerception(cat) && !isTaxOrPerception(tx.description)) {
+        continue;
+      }
+      if (opts.category && cat !== opts.category) continue;
+      items.push({
+        id: `hist-exp-${tx.id}`,
+        concept: tx.description,
+        detail: isUsd
+          ? `USD ${tx.amount.toFixed(2)} × TC $ ${rate} · ${tx.paymentMethod || 'Tarjeta USD'}`
+          : tx.counterparty || tx.paymentMethod || 'Egreso registrado',
+        category: cat,
+        date: tx.occurredOn,
+        amount: opts.kind === 'net' ? -amtArs : amtArs,
+        currency: 'ARS',
+        transactionId: tx.id,
+      });
+    }
+  }
+
+  return items;
+}
+
+export function selectBudgetCellItems(
+  data: DomesticSiteDataset,
+  opts: { kind: 'income' | 'expense' | 'net' | 'tax' | 'usd'; month: string; category?: string }
+): BreakdownLineItem[] {
+  if (opts.kind === 'usd') return [];
+  const items: BreakdownLineItem[] = [];
+
+  if (opts.kind === 'income' || opts.kind === 'net') {
+    for (const v of data.ventures) {
+      if (v.status !== 'activo') continue;
+      const amt = resolveVentureProjectedAmount(v, opts.month, data.transactions);
+      const cat = v.category || v.projectName || 'Ingresos';
+      if (opts.category && cat !== opts.category) continue;
+      if (Math.abs(amt) < 0.005) continue;
+      items.push({
+        id: `bud-v-${v.id}-${opts.month}`,
+        concept: v.clientName,
+        detail: v.projectName,
+        category: cat,
+        amount: amt,
+        currency: 'ARS',
+      });
+    }
+  }
+
+  if (opts.kind === 'expense' || opts.kind === 'net' || opts.kind === 'tax') {
+    for (const e of data.expenses) {
+      if (e.status !== 'activo') continue;
+      const amt = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, opts.month);
+      const cat = e.category || e.concept || 'Egresos';
+      if (opts.kind === 'tax' && !isTaxOrPerception(cat) && !isTaxOrPerception(e.concept)) {
+        continue;
+      }
+      if (opts.category && cat !== opts.category) continue;
+      if (Math.abs(amt) < 0.005) continue;
+      items.push({
+        id: `bud-e-${e.id}-${opts.month}`,
+        concept: e.supplierName,
+        detail: `${e.concept}${e.defaultPaymentMethod === 'card' ? ' · Tarjeta' : ' · Efectivo/Banco'}`,
+        category: cat,
+        amount: opts.kind === 'net' ? -amt : amt,
+        currency: 'ARS',
+      });
+    }
+
+    if (opts.kind !== 'tax') {
+      for (const d of data.debts) {
+        if (d.balance <= 0 || !d.terms) continue;
+        const cat = `Deuda · ${d.creditor}`;
+        if (opts.category && cat !== opts.category) continue;
+        let debtMonthTotal = 0;
+        for (const inst of projectInstallments(d.terms)) {
+          if (inst.dueOn.slice(0, 7) === opts.month) {
+            debtMonthTotal += inst.paymentCents / 100;
+          }
+        }
+        if (debtMonthTotal <= 0) continue;
+        items.push({
+          id: `bud-d-${d.id}-${opts.month}`,
+          concept: d.creditor,
+          detail: d.type,
+          category: cat,
+          amount: opts.kind === 'net' ? -debtMonthTotal : debtMonthTotal,
+          currency: 'ARS',
+        });
+      }
+    }
+  }
+
+  return items;
 }
 
 function buildCategoryMatchers(data: DomesticSiteDataset) {

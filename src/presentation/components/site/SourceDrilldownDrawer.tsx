@@ -12,6 +12,17 @@ import { formatDateShort, formatMonthLabel } from '../../../domain/shared/Period
 import type { TransactionItem } from '../TransactionsPanel';
 import { SiteColumn, SiteSortableTable, formatArs, formatUsd } from './SitePrimitives';
 
+export interface SourceBreakdownItem {
+  id: string;
+  concept: string;
+  detail?: string;
+  category?: string;
+  date?: string;
+  amount: number;
+  currency?: 'ARS' | 'USD';
+  transactionId?: string;
+}
+
 export interface SourceDrilldownRequest {
   title: string;
   subtitle?: string;
@@ -22,6 +33,9 @@ export interface SourceDrilldownRequest {
   onlyTax?: boolean;
   sourceTab?: string;
   sourceTabLabel?: string;
+  items?: SourceBreakdownItem[];
+  sourceKindLabel?: string;
+  currency?: 'ARS' | 'USD';
 }
 
 interface SourceDrilldownDrawerProps {
@@ -99,8 +113,27 @@ export const SourceDrilldownDrawer: React.FC<SourceDrilldownDrawerProps> = ({
     [dataset.transactions]
   );
 
+  const isBreakdownMode = request?.items !== undefined;
+
+  const filteredItems = useMemo(() => {
+    if (!request?.items) return [];
+    const qNorm = normalizeSearch(localQuery);
+    if (!qNorm) return request.items;
+    return request.items.filter((item) => {
+      const hay = normalizeSearch(
+        `${item.concept} ${item.detail || ''} ${item.category || ''} ${item.date || ''}`
+      );
+      return hay.includes(qNorm);
+    });
+  }, [request, localQuery]);
+
+  const breakdownTotal = useMemo(
+    () => filteredItems.reduce((sum, item) => sum + item.amount, 0),
+    [filteredItems]
+  );
+
   const scopedRows = useMemo(() => {
-    if (!request) return [];
+    if (!request || request.items !== undefined) return [];
     const scopedDataset: DomesticSiteDataset = {
       ...dataset,
       periodFilter: activeMonth
@@ -138,7 +171,8 @@ export const SourceDrilldownDrawer: React.FC<SourceDrilldownDrawerProps> = ({
   }, [request, dataset, activeMonth, activeCategory, activeOnlyTax, activeSearch, localQuery]);
 
   const book = request?.book ?? 'egresos';
-  const formatAmount = USD_BOOKS.has(book) ? formatUsd : formatArs;
+  const resolvedCurrency = request?.currency ?? (USD_BOOKS.has(book) ? 'USD' : 'ARS');
+  const formatAmount = resolvedCurrency === 'USD' ? formatUsd : formatArs;
   const isCreditNormal = CREDIT_NORMAL_BOOKS.has(book);
 
   const summary = useMemo(() => {
@@ -155,8 +189,102 @@ export const SourceDrilldownDrawer: React.FC<SourceDrilldownDrawerProps> = ({
   if (!request) return null;
 
   const bookMeta = DIARIO_BOOKS.find((b) => b.id === request.book) ?? DIARIO_BOOKS[0];
+  const hasAnyItemDate = filteredItems.some((i) => Boolean(i.date));
+  const hasAnyItemCategory = filteredItems.some((i) => Boolean(i.category));
 
-  const columns: SiteColumn<LedgerRow>[] = [
+  const breakdownColumns: SiteColumn<SourceBreakdownItem>[] = [
+    ...(hasAnyItemDate
+      ? [
+          {
+            key: 'date',
+            label: 'Fecha',
+            sortValue: (item: SourceBreakdownItem) => item.date || '',
+            render: (item: SourceBreakdownItem) => (
+              <span className="whitespace-nowrap text-xs text-[var(--muted)]">
+                {item.date ? formatDateShort(item.date) : '—'}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'concept',
+      label: 'Concepto',
+      sortValue: (item) => item.concept,
+      render: (item) => (
+        <span className="font-medium text-[var(--text)]">{item.concept}</span>
+      ),
+    },
+    {
+      key: 'detail',
+      label: 'Detalle / Origen',
+      sortValue: (item) => item.detail || '',
+      render: (item) => (
+        <span className="text-xs text-[var(--muted)]">{item.detail || '—'}</span>
+      ),
+    },
+    ...(hasAnyItemCategory
+      ? [
+          {
+            key: 'category',
+            label: 'Categoría',
+            sortValue: (item: SourceBreakdownItem) => item.category || '',
+            render: (item: SourceBreakdownItem) =>
+              item.category ? (
+                <span className="rounded border border-[var(--line)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] text-[var(--muted)] whitespace-nowrap">
+                  {item.category}
+                </span>
+              ) : (
+                <span className="text-xs text-[var(--muted)]">—</span>
+              ),
+          },
+        ]
+      : []),
+    {
+      key: 'amount',
+      label: 'Importe',
+      align: 'right',
+      sortValue: (item) => item.amount,
+      render: (item) => {
+        const fmt = (item.currency ?? resolvedCurrency) === 'USD' ? formatUsd : formatArs;
+        return (
+          <span
+            className={`font-semibold tabular-nums ${
+              item.amount > 0
+                ? 'text-[var(--green)]'
+                : item.amount < 0
+                ? 'text-[var(--red)]'
+                : 'text-[var(--muted)]'
+            }`}
+          >
+            {fmt(item.amount)}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      label: '',
+      align: 'right',
+      render: (item) => {
+        const tx = item.transactionId ? txById.get(item.transactionId) : undefined;
+        if (!tx) return null;
+        return (
+          <button
+            type="button"
+            onClick={() => onViewTransaction(tx)}
+            title="Ver detalle completo de la operación"
+            aria-label="Ver operación"
+            className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--navy)]"
+          >
+            <Eye className="h-3.5 w-3.5" />
+          </button>
+        );
+      },
+    },
+  ];
+
+  const ledgerColumns: SiteColumn<LedgerRow>[] = [
     {
       key: 'date',
       label: 'Fecha',
@@ -271,7 +399,9 @@ export const SourceDrilldownDrawer: React.FC<SourceDrilldownDrawerProps> = ({
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] bg-[var(--table-head,#202633)] px-5 py-4">
           <div className="min-w-0 space-y-1">
             <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--navy)]">
-              Origen del cálculo · Diario de {bookMeta.label}
+              {isBreakdownMode
+                ? `Composición exacta de la celda · ${request.sourceKindLabel || bookMeta.label}`
+                : `Origen del cálculo · Diario de ${bookMeta.label}`}
             </p>
             <h2
               id="source-drilldown-title"
@@ -315,140 +445,235 @@ export const SourceDrilldownDrawer: React.FC<SourceDrilldownDrawerProps> = ({
         </header>
 
         {/* Chips de filtros activos */}
-        {(activeMonth || activeCategory || activeSearch || activeOnlyTax) && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--bg)]/50 px-5 py-2 text-xs">
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--muted)]">
-              <Filter className="h-3 w-3" />
-              Filtros:
-            </span>
-            {activeMonth && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
-                <span>Mes: {formatMonthLabel(activeMonth, 'long')}</span>
-                <button
-                  type="button"
-                  aria-label="Quitar filtro de mes"
-                  onClick={() => setActiveMonth(null)}
-                  className="hover:text-white"
-                >
-                  <X className="h-3 w-3" />
-                </button>
+        {isBreakdownMode ? (
+          activeMonth && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--bg)]/50 px-5 py-2 text-xs">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--muted)]">
+                <Filter className="h-3 w-3" />
+                Intersección:
               </span>
-            )}
-            {activeCategory && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
-                <span>Categoría: {activeCategory}</span>
-                <button
-                  type="button"
-                  aria-label="Quitar filtro de categoría"
-                  onClick={() => setActiveCategory(null)}
-                  className="hover:text-white"
-                >
-                  <X className="h-3 w-3" />
-                </button>
+              <span className="inline-flex items-center rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
+                Período: {formatMonthLabel(activeMonth, 'long')}
               </span>
-            )}
-            {activeOnlyTax && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
-                <span>Solo impuestos y percepciones</span>
-                <button
-                  type="button"
-                  aria-label="Quitar filtro de impuestos"
-                  onClick={() => setActiveOnlyTax(false)}
-                  className="hover:text-white"
-                >
-                  <X className="h-3 w-3" />
-                </button>
+              {activeCategory && (
+                <span className="inline-flex items-center rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
+                  Categoría: {activeCategory}
+                </span>
+              )}
+            </div>
+          )
+        ) : (
+          (activeMonth || activeCategory || activeSearch || activeOnlyTax) && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--bg)]/50 px-5 py-2 text-xs">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--muted)]">
+                <Filter className="h-3 w-3" />
+                Filtros:
               </span>
-            )}
-            {activeSearch && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
-                <span>Concepto: {activeSearch}</span>
-                <button
-                  type="button"
-                  aria-label="Quitar filtro de concepto"
-                  onClick={() => setActiveSearch('')}
-                  className="hover:text-white"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            )}
-          </div>
+              {activeMonth && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
+                  <span>Mes: {formatMonthLabel(activeMonth, 'long')}</span>
+                  <button
+                    type="button"
+                    aria-label="Quitar filtro de mes"
+                    onClick={() => setActiveMonth(null)}
+                    className="hover:text-white"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {activeCategory && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
+                  <span>Categoría: {activeCategory}</span>
+                  <button
+                    type="button"
+                    aria-label="Quitar filtro de categoría"
+                    onClick={() => setActiveCategory(null)}
+                    className="hover:text-white"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {activeOnlyTax && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
+                  <span>Solo impuestos y percepciones</span>
+                  <button
+                    type="button"
+                    aria-label="Quitar filtro de impuestos"
+                    onClick={() => setActiveOnlyTax(false)}
+                    className="hover:text-white"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {activeSearch && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#3b507a] bg-[#1b2437] px-2.5 py-0.5 text-[11px] text-[#a2baff]">
+                  <span>Concepto: {activeSearch}</span>
+                  <button
+                    type="button"
+                    aria-label="Quitar filtro de concepto"
+                    onClick={() => setActiveSearch('')}
+                    className="hover:text-white"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+            </div>
+          )
         )}
 
         {/* Cuerpo scrollable */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-          {/* 4 KPIs */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="site-card p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Movimientos
-              </p>
-              <p className="mt-1 text-base font-bold tabular-nums text-[var(--text)]">
-                {scopedRows.length}
-              </p>
-            </div>
-            <div className="site-card p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Total Debe
-              </p>
-              <p className="mt-1 text-base font-bold tabular-nums text-[var(--green)]">
-                {formatAmount(summary.totalDebit)}
-              </p>
-            </div>
-            <div className="site-card p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Total Haber
-              </p>
-              <p className="mt-1 text-base font-bold tabular-nums text-[var(--red)]">
-                {formatAmount(summary.totalCredit)}
-              </p>
-            </div>
-            <div className="site-card p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Neto filtrado
-              </p>
-              <p className="mt-1 text-base font-bold tabular-nums text-[var(--text)]">
-                {formatAmount(summary.net)}
-              </p>
-            </div>
-          </div>
-
-          <SiteSortableTable
-            rows={scopedRows}
-            columns={columns}
-            getRowKey={(r) => r.id}
-            initialSortKey="date"
-            initialSortDir="desc"
-            emptyMessage="No hay movimientos registrados para esta combinación de filtros."
-            headerSlot={
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[var(--muted)]">
-                  {scopedRows.length} {scopedRows.length === 1 ? 'registro encontrado' : 'registros encontrados'}
-                </span>
-                <div className="relative w-full sm:w-72">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
-                  <input
-                    type="text"
-                    value={localQuery}
-                    onChange={(e) => setLocalQuery(e.target.value)}
-                    placeholder="Filtrar dentro del detalle..."
-                    className="h-8 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] pl-8 pr-7 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
-                  />
-                  {localQuery && (
-                    <button
-                      type="button"
-                      aria-label="Limpiar filtro"
-                      onClick={() => setLocalQuery('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+          {isBreakdownMode ? (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="site-card p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Ítems incluidos
+                  </p>
+                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--text)]">
+                    {filteredItems.length}
+                  </p>
+                </div>
+                <div className="site-card p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Total exacto de la celda
+                  </p>
+                  <p
+                    className={`mt-1 text-base font-bold tabular-nums ${
+                      breakdownTotal > 0
+                        ? 'text-[var(--green)]'
+                        : breakdownTotal < 0
+                        ? 'text-[var(--red)]'
+                        : 'text-[var(--text)]'
+                    }`}
+                  >
+                    {formatAmount(breakdownTotal)}
+                  </p>
+                </div>
+                <div className="site-card p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Fuente del cálculo
+                  </p>
+                  <p className="mt-1 truncate text-sm font-semibold text-[var(--text)]">
+                    {request.sourceKindLabel || bookMeta.label}
+                  </p>
                 </div>
               </div>
-            }
-          />
+
+              <SiteSortableTable
+                rows={filteredItems}
+                columns={breakdownColumns}
+                getRowKey={(item) => item.id}
+                emptyMessage="Esta celda no tiene ítems con importe distinto de cero para ese mes."
+                headerSlot={
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[var(--muted)]">
+                      {filteredItems.length}{' '}
+                      {filteredItems.length === 1 ? 'ítem componente' : 'ítems componentes'}
+                    </span>
+                    <div className="relative w-full sm:w-72">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+                      <input
+                        type="text"
+                        value={localQuery}
+                        onChange={(e) => setLocalQuery(e.target.value)}
+                        placeholder="Filtrar ítems de la celda..."
+                        className="h-8 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] pl-8 pr-7 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
+                      />
+                      {localQuery && (
+                        <button
+                          type="button"
+                          aria-label="Limpiar filtro"
+                          onClick={() => setLocalQuery('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                }
+              />
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="site-card p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Movimientos
+                  </p>
+                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--text)]">
+                    {scopedRows.length}
+                  </p>
+                </div>
+                <div className="site-card p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Total Debe
+                  </p>
+                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--green)]">
+                    {formatAmount(summary.totalDebit)}
+                  </p>
+                </div>
+                <div className="site-card p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Total Haber
+                  </p>
+                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--red)]">
+                    {formatAmount(summary.totalCredit)}
+                  </p>
+                </div>
+                <div className="site-card p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Neto filtrado
+                  </p>
+                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--text)]">
+                    {formatAmount(summary.net)}
+                  </p>
+                </div>
+              </div>
+
+              <SiteSortableTable
+                rows={scopedRows}
+                columns={ledgerColumns}
+                getRowKey={(r) => r.id}
+                initialSortKey="date"
+                initialSortDir="desc"
+                emptyMessage="No hay movimientos registrados para esta combinación de filtros."
+                headerSlot={
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[var(--muted)]">
+                      {scopedRows.length}{' '}
+                      {scopedRows.length === 1 ? 'registro encontrado' : 'registros encontrados'}
+                    </span>
+                    <div className="relative w-full sm:w-72">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+                      <input
+                        type="text"
+                        value={localQuery}
+                        onChange={(e) => setLocalQuery(e.target.value)}
+                        placeholder="Filtrar dentro del detalle..."
+                        className="h-8 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] pl-8 pr-7 text-xs text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
+                      />
+                      {localQuery && (
+                        <button
+                          type="button"
+                          aria-label="Limpiar filtro"
+                          onClick={() => setLocalQuery('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                }
+              />
+            </>
+          )}
         </div>
       </aside>
     </div>

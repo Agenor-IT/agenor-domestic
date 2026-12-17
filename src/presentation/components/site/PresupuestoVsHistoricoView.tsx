@@ -2,13 +2,15 @@ import React, { useMemo, useState } from 'react';
 import {
   DiarioBookId,
   DomesticSiteDataset,
+  selectBudgetCellItems,
+  selectHistoricalCellItems,
   selectMonthlyComparison,
 } from '../../../application/site/SiteAnalyticsSelectors';
 import { PeriodFilterState, formatMonthLabel, resolveMatrixMonths } from '../../../domain/shared/PeriodFilter';
 import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { PeriodFilterBar } from './PeriodFilterBar';
 import { SiteDetailsAccordion, formatArs } from './SitePrimitives';
-import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
+import type { SourceBreakdownItem, SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 interface PresupuestoVsHistoricoViewProps {
   dataset: DomesticSiteDataset;
@@ -52,6 +54,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
       {
         label: 'Ingresos',
         book: 'ingresos' as DiarioBookId,
+        itemKind: 'income' as const,
         onlyTax: false,
         values: months.map((ym) => (budgetByMonth.get(ym)?.income ?? 0) - (actualByMonth.get(ym)?.income ?? 0)),
         isPp: false,
@@ -60,6 +63,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
       {
         label: 'Egresos en pesos',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'expense' as const,
         onlyTax: false,
         values: months.map((ym) => (budgetByMonth.get(ym)?.expenseArs ?? 0) - (actualByMonth.get(ym)?.expense ?? 0)),
         isPp: false,
@@ -68,6 +72,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
       {
         label: 'Egresos totales en pesos',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'expense' as const,
         onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
@@ -80,6 +85,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
       {
         label: 'Ahorro neto',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'net' as const,
         onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
@@ -94,6 +100,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
       {
         label: 'Tasa de ahorro',
         book: 'ingresos' as DiarioBookId,
+        itemKind: 'net' as const,
         onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
@@ -108,6 +115,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
       {
         label: 'Impuestos y percepciones (% de egresos)',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'tax' as const,
         onlyTax: true,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
@@ -122,6 +130,25 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
     ];
     return q ? list.filter((r) => r.label.toLowerCase().includes(q)) : list;
   }, [comparison, q]);
+
+  const buildComparisonItems = (
+    kind: 'income' | 'expense' | 'net' | 'tax',
+    ym: string,
+    category?: string
+  ): SourceBreakdownItem[] => {
+    const budgetItems = selectBudgetCellItems(dataset, { kind, month: ym, category }).map((it) => ({
+      ...it,
+      id: `cmp-${it.id}`,
+      detail: `Presupuestado · ${it.detail || ''}`.replace(/ · $/, ''),
+    }));
+    const actualItems = selectHistoricalCellItems(dataset, { kind, month: ym, category }).map((it) => ({
+      ...it,
+      id: `cmp-${it.id}`,
+      amount: -it.amount,
+      detail: `Real · ${it.detail || ''}`.replace(/ · $/, ''),
+    }));
+    return [...budgetItems, ...actualItems];
+  };
 
   const incomeCats = comparison.incomeCategories.filter((c) => !q || c.toLowerCase().includes(q));
   const expenseCats = comparison.expenseCategories.filter((c) => !q || c.toLowerCase().includes(q));
@@ -208,6 +235,8 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                             onlyTax: row.onlyTax,
                             sourceTab: 'presupuesto',
                             sourceTabLabel: 'Ver Presupuesto',
+                            sourceKindLabel: 'Comparativo: Presupuesto menos Real',
+                            items: buildComparisonItems(row.itemKind, ym),
                           })
                         }
                         className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
@@ -273,6 +302,8 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                               category: cat,
                               sourceTab: 'presupuesto',
                               sourceTabLabel: 'Ver Presupuesto',
+                              sourceKindLabel: 'Comparativo: Presupuesto menos Real',
+                              items: buildComparisonItems('income', ym, cat),
                             })
                           }
                           className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
@@ -353,6 +384,8 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
                               search,
                               sourceTab,
                               sourceTabLabel,
+                              sourceKindLabel: 'Comparativo: Presupuesto menos Real',
+                              items: buildComparisonItems('expense', ym, cat),
                             })
                           }
                           className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"

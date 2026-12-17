@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   computeAccountBalances,
   DomesticSiteDataset,
+  selectBudgetCellItems,
   selectDiarioRows,
+  selectHistoricalCellItems,
+  selectMonthlyComparison,
   selectResumenData,
 } from './SiteAnalyticsSelectors';
 import { DomAccountDTO, DomJournalEntryDTO } from '../../domain/repositories/IAccountingRepository';
@@ -192,5 +195,62 @@ describe('SiteAnalyticsSelectors', () => {
     expect(resumen.providersUsd[0].name).toBe('Supabase Pte. Ltd.');
     expect(resumen.providersUsd[0].expensesUsd).toBe(25);
     expect(resumen.providersUsd[0].expensesArs).toBe(0);
+  });
+
+  it('reconciles selectHistoricalCellItems and selectBudgetCellItems to exact monthly comparison sums', () => {
+    const ds: DomesticSiteDataset = {
+      ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      transactions: [
+        {
+          id: 'tx-inc',
+          description: 'Cobro honorarios',
+          amount: 120000,
+          direction: 'income',
+          paymentMethod: 'C.A. Naranja',
+          occurredOn: '2026-12-05',
+          counterparty: 'Cliente A',
+          classificationAccountId: 15,
+          operationType: 'venta',
+        },
+        {
+          id: 'tx-exp',
+          description: 'Supermercado mensual',
+          amount: 45000,
+          direction: 'expense',
+          paymentMethod: 'Efectivo',
+          occurredOn: '2026-12-10',
+          counterparty: 'Supermercado X',
+          classificationAccountId: 18,
+          operationType: 'compra',
+        },
+      ],
+      expenses: [
+        {
+          id: 1,
+          personaPadreId: 1,
+          supplierName: 'EPEC',
+          concept: 'Luz',
+          category: 'Servicios',
+          expenseType: 'fijo',
+          defaultPaymentMethod: 'debit',
+          baseMonthlyAmount: 30000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+      ],
+    };
+
+    const cmp = selectMonthlyComparison(ds, '2026-12', ['2026-12']);
+    const actualDec = cmp.actualByMonth.get('2026-12')!;
+    const budgetDec = cmp.budgetByMonth.get('2026-12')!;
+
+    const sumOf = (items: { amount: number }[]) => items.reduce((s, i) => s + i.amount, 0);
+
+    expect(sumOf(selectHistoricalCellItems(ds, { kind: 'income', month: '2026-12' }))).toBe(actualDec.income);
+    expect(sumOf(selectHistoricalCellItems(ds, { kind: 'expense', month: '2026-12' }))).toBe(actualDec.expense);
+    expect(sumOf(selectHistoricalCellItems(ds, { kind: 'net', month: '2026-12' }))).toBe(actualDec.income - actualDec.expense);
+    expect(sumOf(selectBudgetCellItems(ds, { kind: 'expense', month: '2026-12', category: 'Servicios' }))).toBe(
+      budgetDec.expenseCats.get('Servicios') ?? 0
+    );
   });
 });

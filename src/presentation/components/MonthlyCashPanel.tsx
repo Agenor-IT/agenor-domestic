@@ -13,8 +13,10 @@ import { argentinaDate } from '../../domain/shared/argentinaDate';
 import { Money } from '../../domain/shared/Money';
 import {
   CardCashPlan,
-  cardPlanAmounts,
   MonthlyCashSnapshot,
+  budgetMonthLabel,
+  cardPlanAmounts,
+  pendingBillAmount,
   projectMonthlyCash,
 } from '../../domain/cashflow/MonthlyCashPlan';
 import { IMonthlyCashRepository } from '../../domain/repositories/IMonthlyCashRepository';
@@ -23,7 +25,7 @@ import { FormattedNumberInput } from './FormattedNumberInput';
 import { SearchableSelect } from './SearchableSelect';
 import { SiteDetailsAccordion } from './site/SitePrimitives';
 import type { DiarioBookId } from '../../application/site/SiteAnalyticsSelectors';
-import type { SourceDrilldownRequest } from './site/SourceDrilldownDrawer';
+import type { SourceBreakdownItem, SourceDrilldownRequest } from './site/SourceDrilldownDrawer';
 
 const fieldCls =
   'h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm text-[var(--text)] focus:border-[var(--navy)] focus:outline-none disabled:opacity-50';
@@ -323,6 +325,100 @@ export function MonthlyCashPanel({
 
   const setPlanField = (change: Partial<CardCashPlan>) =>
     setPlan((p) => (p ? { ...p, ...change } : null));
+
+  const buildPlannerCellItems = (rowMonth: string, rowKey: string): SourceBreakdownItem[] => {
+    if (!snapshot) return [];
+    const items: SourceBreakdownItem[] = [];
+    const includeFixed = rowKey === 'fixed' || rowKey === 'total';
+    const includeOther = rowKey === 'otherBudgets' || rowKey === 'total';
+    const includeBills = rowKey === 'bills' || rowKey === 'total';
+    const includePaid = rowKey === 'paid' || rowKey === 'total';
+    const includeCards = rowKey === 'cards' || rowKey === 'total';
+
+    if (includeFixed || includeOther) {
+      for (const expense of snapshot.expenses.filter((e) => e.status === 'activo')) {
+        if (snapshot.bills.some((b) => b.expenseId === expense.id && b.budgetMonth === rowMonth)) continue;
+        if (expense.defaultPaymentMethod === 'card') continue;
+        const isFixed = (expense.expenseType || 'fijo') === 'fijo';
+        if ((isFixed && !includeFixed) || (!isFixed && !includeOther)) continue;
+        const amount = expense.monthlyProjections[budgetMonthLabel(rowMonth)] ?? expense.baseMonthlyAmount;
+        if (Math.abs(amount) < 0.005) continue;
+        items.push({
+          id: `plan-exp-${expense.id}-${rowMonth}`,
+          concept: expense.supplierName,
+          detail: `${expense.concept} · ${isFixed ? 'Gasto fijo' : 'Otro presupuesto'}`,
+          category: expense.category,
+          amount,
+          currency: 'ARS',
+        });
+      }
+    }
+
+    if (includePaid) {
+      for (const p of snapshot.payments.filter((pay) => pay.date.slice(0, 7) === rowMonth)) {
+        if (Math.abs(p.amount) < 0.005) continue;
+        items.push({
+          id: `plan-pay-${p.id}`,
+          concept: p.description,
+          detail: 'Pago de tarjeta registrado',
+          date: p.date,
+          amount: p.amount,
+          currency: 'ARS',
+          transactionId: p.id,
+        });
+      }
+    }
+
+    for (const bill of snapshot.bills) {
+      if (includePaid) {
+        for (const p of bill.payments.filter((pay) => pay.date.slice(0, 7) === rowMonth)) {
+          if (Math.abs(p.amount) < 0.005) continue;
+          items.push({
+            id: `plan-bpay-${bill.id}-${p.date}`,
+            concept: bill.description,
+            detail: 'Pago parcial de factura registrado',
+            date: p.date,
+            amount: p.amount,
+            currency: 'ARS',
+          });
+        }
+      }
+      if (includeBills && bill.dueDate?.slice(0, 7) === rowMonth) {
+        const rem = pendingBillAmount(bill).toAmount();
+        if (rem >= 0.005) {
+          items.push({
+            id: `plan-bill-${bill.id}`,
+            concept: bill.description,
+            detail: `Vence ${dateLabel(bill.dueDate)}`,
+            date: bill.dueDate,
+            amount: rem,
+            currency: 'ARS',
+          });
+        }
+      }
+    }
+
+    if (includeCards) {
+      for (const p of snapshot.plans) {
+        const values = cardPlanAmounts(p, snapshot.payments);
+        if (p.plannedDate?.slice(0, 7) === rowMonth && values.plannedRemaining) {
+          const rem = values.plannedRemaining.toAmount();
+          if (rem >= 0.005) {
+            items.push({
+              id: `plan-card-${p.id}`,
+              concept: `${cardNameOf(p.cardId)} · ${shortMonthLabel(p.month)}`,
+              detail: `Plan de pago ${dateLabel(p.plannedDate)}`,
+              date: p.plannedDate,
+              amount: rem,
+              currency: 'ARS',
+            });
+          }
+        }
+      }
+    }
+
+    return items;
+  };
 
   const matrixRows = useMemo(
     () => [
@@ -683,6 +779,9 @@ export function MonthlyCashPanel({
                                   month: rowMonth,
                                   sourceTab: mRow.sourceTab,
                                   sourceTabLabel: mRow.sourceTabLabel,
+                                  sourceKindLabel: 'Planificador mensual de egresos',
+                                  currency: 'ARS',
+                                  items: buildPlannerCellItems(rowMonth, mRow.key),
                                 })
                               }
                               className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"

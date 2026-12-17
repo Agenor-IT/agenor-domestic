@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   DiarioBookId,
   DomesticSiteDataset,
+  selectBudgetCellItems,
   selectMonthlyComparison,
 } from '../../../application/site/SiteAnalyticsSelectors';
 import { PeriodFilterState, formatMonthLabel, resolveMatrixMonths } from '../../../domain/shared/PeriodFilter';
@@ -49,6 +50,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
       {
         label: 'Ingresos',
         book: 'ingresos' as DiarioBookId,
+        itemKind: 'income' as const,
         onlyTax: false,
         values: months.map((ym) => formatArs(budgetByMonth.get(ym)?.income ?? 0)),
         valueTones: months.map(() => 'text-[var(--green)]'),
@@ -57,6 +59,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
       {
         label: 'Egresos',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'expense' as const,
         onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
@@ -68,6 +71,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
       {
         label: 'Ahorro neto',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'net' as const,
         onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
@@ -86,6 +90,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
       {
         label: 'Tasa de ahorro',
         book: 'ingresos' as DiarioBookId,
+        itemKind: 'net' as const,
         onlyTax: false,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
@@ -99,6 +104,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
       {
         label: 'Impuestos y percepciones (% de egresos)',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'tax' as const,
         onlyTax: true,
         values: months.map((ym) => {
           const b = budgetByMonth.get(ym);
@@ -261,9 +267,14 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                             onlyTax: row.onlyTax,
                             sourceTab: 'presupuesto-editor',
                             sourceTabLabel: 'Editar presupuesto',
+                            sourceKindLabel: 'Ítems del presupuesto mensual',
+                            items: selectBudgetCellItems(dataset, {
+                              kind: row.itemKind,
+                              month: ym,
+                            }),
                           })
                         }
-                        title={`Ver movimientos de ${row.label} en ${formatMonthLabel(ym, 'long')}`}
+                        title={`Ver ítems de ${row.label} en ${formatMonthLabel(ym, 'long')}`}
                         className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
                       >
                         {val}
@@ -319,6 +330,12 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                               month: ym,
                               sourceTab: 'presupuesto-editor',
                               sourceTabLabel: 'Editar presupuesto',
+                              sourceKindLabel: 'Presupuesto USD',
+                              currency: 'USD',
+                              items: selectBudgetCellItems(dataset, {
+                                kind: 'usd',
+                                month: ym,
+                              }),
                             })
                           }
                           className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
@@ -376,6 +393,12 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                             category: cat,
                             sourceTab: 'presupuesto-editor',
                             sourceTabLabel: 'Editar presupuesto',
+                            sourceKindLabel: 'Ingresos presupuestados',
+                            items: selectBudgetCellItems(dataset, {
+                              kind: 'income',
+                              month: ym,
+                              category: cat,
+                            }),
                           })
                         }
                         className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
@@ -445,6 +468,12 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                               search,
                               sourceTab,
                               sourceTabLabel,
+                              sourceKindLabel: isDebt ? 'Cuotas de deuda presupuestadas' : 'Egresos presupuestados',
+                              items: selectBudgetCellItems(dataset, {
+                                kind: 'expense',
+                                month: ym,
+                                category: cat,
+                              }),
                             })
                           }
                           className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   DiarioBookId,
   DomesticSiteDataset,
+  selectHistoricalCellItems,
   selectMonthlyComparison,
 } from '../../../application/site/SiteAnalyticsSelectors';
 import {
@@ -61,6 +62,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
         key: 'ingresos',
         label: 'Ingresos',
         book: 'ingresos' as DiarioBookId,
+        itemKind: 'income' as const,
         onlyTax: false,
         values: visibleMonths.map((ym) => actualByMonth.get(ym)?.income ?? 0),
         format: (v: number) => formatArs(v),
@@ -71,6 +73,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
         key: 'egresos',
         label: 'Egresos',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'expense' as const,
         onlyTax: false,
         values: visibleMonths.map((ym) => actualByMonth.get(ym)?.expense ?? 0),
         format: (v: number) => formatArs(v),
@@ -81,6 +84,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
         key: 'ahorro',
         label: 'Ahorro neto',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'net' as const,
         onlyTax: false,
         values: visibleMonths.map((ym) => {
           const b = actualByMonth.get(ym);
@@ -94,6 +98,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
         key: 'tasa',
         label: 'Tasa de ahorro',
         book: 'ingresos' as DiarioBookId,
+        itemKind: 'net' as const,
         onlyTax: false,
         values: visibleMonths.map((ym) => {
           const b = actualByMonth.get(ym);
@@ -108,6 +113,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
         key: 'impuestos',
         label: 'Impuestos y percepciones (% de egresos)',
         book: 'egresos' as DiarioBookId,
+        itemKind: 'tax' as const,
         onlyTax: true,
         values: visibleMonths.map((ym) => {
           const b = actualByMonth.get(ym);
@@ -209,9 +215,14 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                             book: row.book,
                             month: ym,
                             onlyTax: row.onlyTax,
+                            sourceKindLabel: 'Movimientos reales del histórico',
+                            items: selectHistoricalCellItems(dataset, {
+                              kind: row.itemKind,
+                              month: ym,
+                            }),
                           })
                         }
-                        title={`Ver movimientos de ${row.label} en ${formatMonthLabel(ym, 'long')}`}
+                        title={`Ver movimientos exactos de ${row.label} en ${formatMonthLabel(ym, 'long')}`}
                         className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
                       >
                         {row.format(v)}
@@ -270,9 +281,15 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                             book: 'ingresos',
                             month: ym,
                             category: cat,
+                            sourceKindLabel: 'Movimientos reales del histórico',
+                            items: selectHistoricalCellItems(dataset, {
+                              kind: 'income',
+                              month: ym,
+                              category: cat,
+                            }),
                           })
                         }
-                        title={`Ver movimientos de ${cat} en ${formatMonthLabel(ym, 'long')}`}
+                        title={`Ver movimientos exactos de ${cat} en ${formatMonthLabel(ym, 'long')}`}
                         className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
                       >
                         {formatArs(comparison.actualByMonth.get(ym)?.incomeCats.get(cat) ?? 0)}
@@ -335,9 +352,16 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
                               book,
                               month: ym,
                               category: catFilter,
+                              currency: 'ARS',
+                              sourceKindLabel: 'Movimientos reales del histórico',
+                              items: selectHistoricalCellItems(dataset, {
+                                kind: 'expense',
+                                month: ym,
+                                category: cat,
+                              }),
                             })
                           }
-                          title={`Ver movimientos de ${cat} en ${formatMonthLabel(ym, 'long')}`}
+                          title={`Ver movimientos exactos de ${cat} en ${formatMonthLabel(ym, 'long')}`}
                           className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
                         >
                           {formatArs(comparison.actualByMonth.get(ym)?.expenseCats.get(cat) ?? 0)}
