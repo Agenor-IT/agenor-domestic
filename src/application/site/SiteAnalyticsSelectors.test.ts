@@ -117,13 +117,16 @@ describe('SiteAnalyticsSelectors', () => {
     expect(cardRows).toHaveLength(1);
     expect(cardRows[0].balance).toBe(12000); // credit - debit positive
 
-    const incomeRows = selectDiarioRows(makeDataset(createDefaultPeriodFilter()), 'ingresos');
+    const incomeRows = selectDiarioRows(
+      makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      'ingresos'
+    );
     expect(incomeRows).toHaveLength(1);
     expect(incomeRows[0].balance).toBe(200000);
   });
 
   it('includes USD units, investments and card debt in selectResumenData without double counting FCI as USD', () => {
-    const resumen = selectResumenData(makeDataset());
+    const resumen = selectResumenData(makeDataset(createDefaultPeriodFilter(undefined, 'todos')));
     expect(resumen.disponibleArs).toBe(30000);
     expect(resumen.disponibleUsd).toBe(100);
     expect(resumen.disponibleUsdArs).toBe(150000);
@@ -132,8 +135,10 @@ describe('SiteAnalyticsSelectors', () => {
     expect(resumen.patrimonioNeto).toBe(188000);
   });
 
-  it('resolves matrix months from periodFilter modes cleanly', () => {
-    const base = createDefaultPeriodFilter();
+  it('defaults period filter to current month and resolves matrix months cleanly', () => {
+    const base = createDefaultPeriodFilter(new Date(2026, 11, 17));
+    expect(base.mode).toBe('mes');
+    expect(base.mesFiltro).toBe('2026-12');
     expect(resolveMatrixMonths({ ...base, mode: 'todos' }, '2026-01', 12)).toHaveLength(12);
     expect(resolveMatrixMonths({ ...base, mode: 'mes', mesFiltro: '2026-11' }, '2026-01', 12)).toEqual(['2026-11']);
     expect(resolveMatrixMonths({ ...base, mode: 'trimestre', anio: 2026, trimestre: '4' }, '2026-01', 12)).toEqual([

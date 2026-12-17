@@ -152,6 +152,7 @@ export const HistoricoView: React.FC<HistoricoViewProps> = ({
         onSearchChange={setSearchQuery}
         onRefresh={onRefresh}
         isRefreshing={isRefreshing}
+        defaultMode="todos"
       />
 
       <div className="site-table-wrap">

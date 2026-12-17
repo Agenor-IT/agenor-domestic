@@ -16,6 +16,7 @@ interface PeriodFilterBarProps {
   rightSlot?: React.ReactNode;
   onRefresh?: () => void;
   isRefreshing?: boolean;
+  defaultMode?: PeriodFilterMode;
 }
 
 const MODE_OPTIONS: { value: PeriodFilterMode; label: string }[] = [
@@ -42,6 +43,7 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
   rightSlot,
   onRefresh,
   isRefreshing = false,
+  defaultMode = 'mes',
 }) => {
   const [draft, setDraft] = useState<PeriodFilterState>(filter);
 
@@ -54,8 +56,13 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
     onApply(draft);
   };
 
+  const defaultFilter = createDefaultPeriodFilter(undefined, defaultMode);
+  const isNonDefault =
+    filter.mode !== defaultFilter.mode ||
+    (defaultMode === 'mes' && filter.mesFiltro !== defaultFilter.mesFiltro);
+
   const handleClear = () => {
-    const reset = createDefaultPeriodFilter();
+    const reset = createDefaultPeriodFilter(undefined, defaultMode);
     setDraft(reset);
     onApply(reset);
   };
@@ -224,7 +231,7 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
             Aplicar
           </button>
 
-          {filter.mode !== 'todos' && (
+          {isNonDefault && (
             <button
               type="button"
               onClick={handleClear}

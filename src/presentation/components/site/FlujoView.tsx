@@ -331,6 +331,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         onSearchChange={setSearchQuery}
         onRefresh={onRefresh}
         isRefreshing={isRefreshing}
+        defaultMode="todos"
       />
 
       {viewMode === 'proyectado' ? (

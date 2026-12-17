@@ -39,14 +39,17 @@ const SHORT_MONTHS = [
   'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
 ];
 
-export function createDefaultPeriodFilter(now?: Date): PeriodFilterState {
+export function createDefaultPeriodFilter(
+  now?: Date,
+  mode: PeriodFilterMode = 'mes'
+): PeriodFilterState {
   const today = now
     ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
     : argentinaDate();
   const [yearStr, month] = today.split('-');
   const year = Number(yearStr);
   return {
-    mode: 'todos',
+    mode,
     fecha: today,
     semana: `${year}-W01`,
     mesFiltro: `${yearStr}-${month}`,

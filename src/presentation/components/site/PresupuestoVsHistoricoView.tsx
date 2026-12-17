@@ -151,6 +151,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
         onSearchChange={setSearchQuery}
         onRefresh={onRefresh}
         isRefreshing={isRefreshing}
+        defaultMode="todos"
       />
 
       <div className="site-table-wrap">

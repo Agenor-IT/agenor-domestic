@@ -205,6 +205,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
         onSearchChange={setSearchQuery}
         onRefresh={onRefresh}
         isRefreshing={isRefreshing}
+        defaultMode="todos"
       />
 
       <div className="site-table-wrap">

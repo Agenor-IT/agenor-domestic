@@ -62,6 +62,9 @@ export const App: React.FC = () => {
   const { darkMode, toggleDarkMode } = useDarkMode();
   const [currentTab, setCurrentTab] = useState<string>('resumen');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterState>(() => createDefaultPeriodFilter());
+  const [matrixPeriodFilter, setMatrixPeriodFilter] = useState<PeriodFilterState>(() =>
+    createDefaultPeriodFilter(undefined, 'todos')
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [drilldownReq, setDrilldownReq] = useState<SourceDrilldownRequest | null>(null);
   const [diarioPresetFilter, setDiarioPresetFilter] = useState<{
@@ -104,7 +107,7 @@ export const App: React.FC = () => {
     if (req.month) {
       setPeriodFilter((prev) => ({ ...prev, mode: 'mes', mesFiltro: req.month! }));
     } else {
-      setPeriodFilter((prev) => ({ ...prev, mode: 'todos' }));
+      setPeriodFilter(createDefaultPeriodFilter());
     }
     setDiarioPresetFilter(
       req.category || req.search || req.onlyTax
@@ -841,8 +844,8 @@ export const App: React.FC = () => {
           {currentTab === 'flujo' && (
             <FlujoView
               dataset={siteDataset}
-              periodFilter={periodFilter}
-              onApplyPeriod={setPeriodFilter}
+              periodFilter={matrixPeriodFilter}
+              onApplyPeriod={setMatrixPeriodFilter}
               onOpenCardsPlanner={() => handleTabChange('planificador')}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
@@ -859,8 +862,8 @@ export const App: React.FC = () => {
           {currentTab === 'historico' && (
             <HistoricoView
               dataset={siteDataset}
-              periodFilter={periodFilter}
-              onApplyPeriod={setPeriodFilter}
+              periodFilter={matrixPeriodFilter}
+              onApplyPeriod={setMatrixPeriodFilter}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
               onOpenInDiario={handleOpenInFullDiario}
@@ -870,8 +873,8 @@ export const App: React.FC = () => {
           {currentTab === 'presupuesto' && (
             <PresupuestoView
               dataset={siteDataset}
-              periodFilter={periodFilter}
-              onApplyPeriod={setPeriodFilter}
+              periodFilter={matrixPeriodFilter}
+              onApplyPeriod={setMatrixPeriodFilter}
               onOpenBudgetEditor={() => handleTabChange('presupuesto-editor')}
               onSaveUsdRate={saveUsdExchangeRate}
               onRefresh={invalidateAllDomesticQueries}
@@ -889,8 +892,8 @@ export const App: React.FC = () => {
           {currentTab === 'presupuesto-vs-historico' && (
             <PresupuestoVsHistoricoView
               dataset={siteDataset}
-              periodFilter={periodFilter}
-              onApplyPeriod={setPeriodFilter}
+              periodFilter={matrixPeriodFilter}
+              onApplyPeriod={setMatrixPeriodFilter}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
               onOpenInDiario={handleOpenInFullDiario}
