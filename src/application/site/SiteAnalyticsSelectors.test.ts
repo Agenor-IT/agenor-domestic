@@ -317,7 +317,9 @@ describe('SiteAnalyticsSelectors', () => {
     // Detail rows must sum exactly to -cuotasTarjeta for every month
     for (let idx = 0; idx < 4; idx += 1) {
       const detailSum = flow.flowDetails.cuotasTarjeta.reduce((s, r) => s + (r.values[idx] ?? 0), 0);
-      expect(Math.round(detailSum * 100) / 100).toBe(-flow.arsCols[idx].cuotasTarjeta);
+      const normalizedDetail = Math.round(detailSum * 100) / 100 || 0;
+      const expected = -flow.arsCols[idx].cuotasTarjeta || 0;
+      expect(normalizedDetail).toBe(expected);
     }
 
     // Card USD balance (u$s 50) appears in January outflows
