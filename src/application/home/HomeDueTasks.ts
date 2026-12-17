@@ -33,7 +33,7 @@ export interface AgendaBuildInput {
   customReminders?: AgendaReminder[];
   completedIds?: Set<string>;
 }
-const validDate = (date?:string):date is string => typeof date==='string' && validPlanDate(date);
+const validDate = (date?:string | null):date is string => typeof date==='string' && validPlanDate(date);
 const titleOf = (expense:DomExpenseDTO) => [expense.supplierName.trim(),expense.concept.trim()].filter(Boolean).join(' · ') || 'Egreso sin descripción';
 
 function addDaysIso(isoDate: string, days: number): string {
