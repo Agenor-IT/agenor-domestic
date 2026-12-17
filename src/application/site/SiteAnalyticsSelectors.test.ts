@@ -226,7 +226,7 @@ describe('SiteAnalyticsSelectors', () => {
       ],
       expenses: [
         {
-          id: 1,
+          id: '1',
           personaPadreId: 1,
           supplierName: 'EPEC',
           concept: 'Luz',
