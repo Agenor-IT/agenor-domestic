@@ -513,4 +513,46 @@ describe('SiteAnalyticsSelectors', () => {
     expect(flow.arsCols[0].cobros).toBe(0);
     expect(flow.arsCols[1].cobros).toBe(728000);
   });
+
+  it('defers recurring Supermercado card expenses in 3 Plan Z installments (1/3 Feb, 2/3 Mar, 3/3 Apr+)', () => {
+    const ds: DomesticSiteDataset = {
+      ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      expenses: [
+        {
+          id: '6',
+          personaPadreId: 1,
+          supplierName: 'Supermercado & Farmacia',
+          concept: 'Comida e higiene del hogar',
+          category: 'Alimentación & Hogar',
+          expenseType: 'fijo',
+          defaultPaymentMethod: 'card',
+          baseMonthlyAmount: 300000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+        {
+          id: '3',
+          personaPadreId: 1,
+          supplierName: 'EPEC',
+          concept: 'Energía Eléctrica',
+          category: 'Servicios',
+          expenseType: 'fijo',
+          defaultPaymentMethod: 'card',
+          baseMonthlyAmount: 50000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+      ],
+    };
+
+    const flow = selectFlowProjection(ds, '2026-12', ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04']);
+    expect(flow.arsCols[2].cuotasTarjeta).toBe(150000); // 100k (1/3 Super) + 50k EPEC
+    expect(flow.arsCols[3].cuotasTarjeta).toBe(250000); // 200k (2/3 Super) + 50k EPEC
+    expect(flow.arsCols[4].cuotasTarjeta).toBe(350000); // 300k (3/3 Super) + 50k EPEC
+
+    for (let idx = 0; idx < 5; idx += 1) {
+      const sum = flow.flowDetails.cuotasTarjeta.reduce((s, r) => s + (r.values[idx] ?? 0), 0);
+      expect(Math.round(sum * 100) / 100 || 0).toBe(-flow.arsCols[idx].cuotasTarjeta || 0);
+    }
+  });
 });

@@ -731,10 +731,25 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   const isCashOrBankExpense = (e: DomExpenseDTO): boolean =>
     e.defaultPaymentMethod !== 'card' || normalizeText(e.supplierName).includes('afip');
 
-  const cardRecurringOpexForMonth = (targetYm: string): number =>
-    data.expenses
-      .filter((e) => e.status === 'activo' && !isCashOrBankExpense(e))
-      .reduce((s, e) => s + getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, targetYm), 0);
+  const isPlanZRecurringExpense = (e: DomExpenseDTO): boolean => {
+    const hay = normalizeText(`${e.supplierName} ${e.concept}`);
+    return hay.includes('supermercado') || hay.includes('plan z');
+  };
+
+  const cardExpenseCashOutForMonth = (e: DomExpenseDTO, ym: string, idx: number): number => {
+    const base = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, prevMonthYm(ym));
+    if (!isPlanZRecurringExpense(e) || months[0] !== startYm) return base;
+    if (idx === 2) return round2(base / 3);
+    if (idx === 3) return round2((base * 2) / 3);
+    return base;
+  };
+
+  const cardRecurringOpexForMonth = (targetYm: string, idx: number): number =>
+    round2(
+      data.expenses
+        .filter((e) => e.status === 'activo' && !isCashOrBankExpense(e))
+        .reduce((s, e) => s + cardExpenseCashOutForMonth(e, targetYm, idx), 0)
+    );
 
   let runningArs = resumen.disponibleArs;
   let runningUsd = resumen.disponibleUsd;
@@ -804,7 +819,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
         ? 0
         : idx === 1 && months[0] === startYm && resumen.cardDebt > 0
         ? round2(Math.max(0, resumen.cardDebt - effectivePlanZDeferred))
-        : round2(cardDebtDue + cardRecurringOpexForMonth(prevMonthYm(ym)) + planZExtraForMonth);
+        : round2(cardDebtDue + cardRecurringOpexForMonth(ym, idx) + planZExtraForMonth);
 
     const deudasBancarias = bankDebtDue;
 
@@ -1027,13 +1042,14 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   }
   for (const e of data.expenses) {
     if (e.status !== 'activo' || isCashOrBankExpense(e)) continue;
+    const isPlanZ = isPlanZRecurringExpense(e);
     cuotasTarjetaDetail.push({
       id: `fc-tc-e-${e.id}`,
       label: e.supplierName,
-      sublabel: `${e.concept} (pago al vto. mes sig.)`,
+      sublabel: isPlanZ ? `${e.concept} · Plan Z 3 cuotas sin interés` : `${e.concept} (pago al vto. mes sig.)`,
       values: months.map((ym, idx) =>
         cardModeByIdx[idx].mode === 'formula'
-          ? -getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, prevMonthYm(ym))
+          ? -cardExpenseCashOutForMonth(e, ym, idx)
           : 0
       ),
     });

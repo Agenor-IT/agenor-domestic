@@ -16,10 +16,11 @@ interface FlujoProyectadoPanelProps {
 const DEFAULT_BNA_PRINCIPAL = 19655000;
 const DEFAULT_BNA_MONTHS = 120;
 const DEFAULT_BNA_TNA = 14;
+const DEFAULT_HIP_JAN_BRIDGE = 126000;
 const DEFAULT_HIP_MONTHLY = 350000;
 const DEFAULT_SGR_MONTHS = 6;
-const DEFAULT_SGR_INSTALLMENT = 157103.37;
-const DEFAULT_SGR_CURRENT = 130000;
+const DEFAULT_SGR_INSTALLMENT = 180091.13;
+const DEFAULT_SGR_CURRENT = 104000;
 
 function calcFrenchPmt(tnaPct: number, months: number, principal: number): number {
   if (months <= 0 || principal <= 0) return 0;
@@ -40,16 +41,21 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
 
   const simulation = useMemo(() => {
     const bnaInstallment = calcFrenchPmt(DEFAULT_BNA_TNA, DEFAULT_BNA_MONTHS, DEFAULT_BNA_PRINCIPAL);
+    const startsOnCurrentMonth = flow.months[0] === startYm;
     let running = flow.arsCols[0]?.saldoInicial ?? 0;
 
     const cols = flow.arsCols.map((col, idx) => {
       const isPartial = idx === 0 && col.ym === startYm;
-      const bnaDue = isPartial ? 0 : bnaInstallment;
-      const hipDue = isPartial ? 0 : DEFAULT_HIP_MONTHLY;
-      const sgrDue = isPartial || idx > DEFAULT_SGR_MONTHS ? 0 : DEFAULT_SGR_INSTALLMENT;
+      const bnaDue = startsOnCurrentMonth ? (idx >= 2 ? bnaInstallment : 0) : bnaInstallment;
+      const hipDue = isPartial
+        ? 0
+        : startsOnCurrentMonth && idx === 1
+        ? DEFAULT_HIP_JAN_BRIDGE
+        : DEFAULT_HIP_MONTHLY;
+      const sgrDue = idx < DEFAULT_SGR_MONTHS ? DEFAULT_SGR_INSTALLMENT : 0;
       const sgrCurrentDue = isPartial ? 0 : DEFAULT_SGR_CURRENT;
       const cardUsdArs =
-        flow.cardDebtUsd > 0 && idx === 1 && flow.months[0] === startYm
+        flow.cardDebtUsd > 0 && idx === 1 && startsOnCurrentMonth
           ? Math.round(flow.cardDebtUsd * flow.usdRate * 100) / 100
           : 0;
       const simFinancing = bnaDue + hipDue + sgrDue + sgrCurrentDue;
@@ -253,22 +259,22 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
     () => [
       {
         id: 'sim-bna',
-        label: `Banco Nación (${DEFAULT_BNA_MONTHS}c UVA · ${DEFAULT_BNA_TNA}% TNA)`,
+        label: `Banco Nación (${DEFAULT_BNA_MONTHS}c UVA · ${DEFAULT_BNA_TNA}% TNA · desde feb-27)`,
         values: simulation.cols.map((c) => -c.bnaDue),
       },
       {
         id: 'sim-hip',
-        label: 'Banco Hipotecario / Procrear (tope $ 350.000/mes)',
+        label: 'Banco Hipotecario / Procrear (ene $ 126k · feb+ $ 350k)',
         values: simulation.cols.map((c) => -c.hipDue),
       },
       {
         id: 'sim-sgr',
-        label: `Garantizar SGR (mora ${DEFAULT_SGR_MONTHS}c)`,
+        label: 'Garantizar SGR (6c dic–may · $ 180.091,13)',
         values: simulation.cols.map((c) => -c.sgrDue),
       },
       {
         id: 'sim-sgr-cur',
-        label: 'Préstamo BNA avalado (cuota corriente $ 130.000)',
+        label: 'Préstamo BNA avalado (cuota corriente $ 104.000 desde ene-27)',
         values: simulation.cols.map((c) => -c.sgrCurrentDue),
       },
     ],
