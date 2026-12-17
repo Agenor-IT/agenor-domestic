@@ -555,4 +555,116 @@ describe('SiteAnalyticsSelectors', () => {
       expect(Math.round(sum * 100) / 100 || 0).toBe(-flow.arsCols[idx].cuotasTarjeta || 0);
     }
   });
+
+  it('projects USD recurring expenses into usdCols and tarjetaUsdArs and separates projected debts from confirmed liabilities', () => {
+    const cardUsdAcc = makeAccount({
+      id: 14,
+      code: '2.1.01.05',
+      name: 'Tarjetas de Crédito USD',
+      kind: 'liability',
+      nature: 'credit',
+    });
+    const ds: DomesticSiteDataset = {
+      ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      accounts: [...sampleAccounts, cardUsdAcc],
+      journalEntries: [
+        ...sampleEntries,
+        {
+          id: 12,
+          personaPadreId: 1,
+          entryNumber: 12,
+          entryDate: '2026-12-15',
+          description: '[TARJETA USD] Saldo Dic',
+          lines: [
+            { id: 24, personaPadreId: 1, accountId: 18, debit: 200, credit: 0, memo: 'USD 200' },
+            { id: 25, personaPadreId: 1, accountId: 14, debit: 0, credit: 200, memo: 'USD 200' },
+          ],
+        },
+      ],
+      expenses: [
+        {
+          id: '9',
+          personaPadreId: 1,
+          supplierName: 'OpenAI',
+          concept: 'ChatGPT Plus',
+          category: 'Software & Infraestructura',
+          expenseType: 'fijo',
+          defaultPaymentMethod: 'card',
+          baseMonthlyAmount: 20,
+          currency: 'USD',
+          monthlyProjections: {},
+          status: 'activo',
+        },
+        {
+          id: '10',
+          personaPadreId: 1,
+          supplierName: 'Supabase Cloud',
+          concept: 'Pro Plan',
+          category: 'Software & Infraestructura',
+          expenseType: 'fijo',
+          defaultPaymentMethod: 'card',
+          baseMonthlyAmount: 30,
+          currency: 'USD',
+          monthlyProjections: {},
+          status: 'activo',
+        },
+      ],
+      debts: [
+        {
+          id: 'debt-confirmed',
+          creditor: 'Banco Supervielle',
+          type: 'Refinanciación',
+          openedOn: '2026-12-15',
+          balance: 1000000,
+          status: 'active',
+          terms: {
+            principal: 1000000,
+            months: 10,
+            monthlyRate: 0,
+            firstDueOn: '2027-01-10',
+            method: 'french',
+          },
+        },
+        {
+          id: 'debt-proj',
+          creditor: 'Banco Nación',
+          type: 'Propuesta 120c UVA',
+          openedOn: '2026-12-17',
+          balance: 5000000,
+          status: 'projected',
+          terms: {
+            principal: 5000000,
+            months: 100,
+            monthlyRate: 0,
+            firstDueOn: '2027-02-10',
+            method: 'french',
+          },
+        },
+      ],
+    };
+
+    const resumen = selectResumenData(ds);
+    // Only confirmed debts count toward balance sheet debt total
+    expect(resumen.totalDebtBalance).toBe(1000000);
+
+    const flow = selectFlowProjection(ds, '2026-12', ['2026-12', '2027-01', '2027-02', '2027-03']);
+    // USD expenses do not leak into ARS cuotasTarjeta
+    expect(flow.arsCols[2].cuotasTarjeta).toBe(0);
+    // Jan uses ledger 2.1.01.05 (u$s 200 @ 1500 = 300k); Feb+ uses active USD expenses (u$s 50 @ 1500 = 75k)
+    expect(flow.usdCols[1].egresosUsd).toBe(200);
+    expect(flow.arsCols[1].tarjetaUsdArs).toBe(300000);
+    expect(flow.usdCols[2].egresosUsd).toBe(50);
+    expect(flow.arsCols[2].tarjetaUsdArs).toBe(75000);
+
+    for (let idx = 0; idx < 4; idx += 1) {
+      const usdDetailSum = flow.flowDetails.tarjetaUsd.reduce((s, r) => s + (r.values[idx] ?? 0), 0);
+      expect(Math.round(usdDetailSum * 100) / 100 || 0).toBe(-flow.arsCols[idx].tarjetaUsdArs || 0);
+    }
+
+    // Confirmed vs projected debts stay separated
+    expect(flow.arsCols[1].deudasBancarias).toBe(100000);
+    expect(flow.projectedDebtRows).toHaveLength(1);
+    expect(flow.projectedDebtRows[0].values[1]).toBe(-0);
+    expect(flow.projectedDebtRows[0].values[2]).toBe(-50000);
+  });
 });

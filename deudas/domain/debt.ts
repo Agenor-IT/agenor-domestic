@@ -35,6 +35,7 @@ export interface Debt {
   operationNumber?: string;
   relationship?: string;
   nominalAnnualRate?: number;
+  status?: string;
 }
 
 export type InstallmentStatus = 'paid' | 'pending' | 'unknown';

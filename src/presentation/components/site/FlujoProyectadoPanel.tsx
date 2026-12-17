@@ -13,22 +13,6 @@ interface FlujoProyectadoPanelProps {
   onNavigateTab?: (tab: string) => void;
 }
 
-const DEFAULT_BNA_PRINCIPAL = 19655000;
-const DEFAULT_BNA_MONTHS = 120;
-const DEFAULT_BNA_TNA = 14;
-const DEFAULT_HIP_JAN_BRIDGE = 126000;
-const DEFAULT_HIP_MONTHLY = 350000;
-const DEFAULT_SGR_MONTHS = 6;
-const DEFAULT_SGR_INSTALLMENT = 180091.13;
-const DEFAULT_SGR_CURRENT = 104000;
-
-function calcFrenchPmt(tnaPct: number, months: number, principal: number): number {
-  if (months <= 0 || principal <= 0) return 0;
-  const r = tnaPct / 100 / 12;
-  if (r === 0) return principal / months;
-  return (principal * (r * Math.pow(1 + r, months))) / (Math.pow(1 + r, months) - 1);
-}
-
 export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
   flow,
   startYm,
@@ -40,50 +24,23 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
   const [financingOpen, setFinancingOpen] = useState<boolean>(false);
 
   const simulation = useMemo(() => {
-    const bnaInstallment = calcFrenchPmt(DEFAULT_BNA_TNA, DEFAULT_BNA_MONTHS, DEFAULT_BNA_PRINCIPAL);
-    const startsOnCurrentMonth = flow.months[0] === startYm;
     let running = flow.arsCols[0]?.saldoInicial ?? 0;
 
     const cols = flow.arsCols.map((col, idx) => {
-      const isPartial = idx === 0 && col.ym === startYm;
-      const bnaDue = startsOnCurrentMonth ? (idx >= 2 ? bnaInstallment : 0) : bnaInstallment;
-      const hipDue = isPartial
-        ? 0
-        : startsOnCurrentMonth && idx === 1
-        ? DEFAULT_HIP_JAN_BRIDGE
-        : DEFAULT_HIP_MONTHLY;
-      const sgrDue = idx < DEFAULT_SGR_MONTHS ? DEFAULT_SGR_INSTALLMENT : 0;
-      const sgrCurrentDue = isPartial ? 0 : DEFAULT_SGR_CURRENT;
-      const cardUsdArs =
-        flow.cardDebtUsd > 0 && idx === 1 && startsOnCurrentMonth
-          ? Math.round(flow.cardDebtUsd * flow.usdRate * 100) / 100
-          : 0;
-      const simFinancing = bnaDue + hipDue + sgrDue + sgrCurrentDue;
-
+      const simFinancing = Math.round(
+        flow.projectedDebtRows.reduce((s, r) => s + Math.max(0, -(r.values[idx] ?? 0)), 0) * 100
+      ) / 100;
       const neto =
-        col.cobros -
-        col.pagosEfectivo -
-        col.cuotasTarjeta -
-        cardUsdArs -
-        col.deudasBancarias -
-        simFinancing -
-        col.otrosPagos -
-        col.compraUsdArs +
-        col.reintegroImpuestos;
+        Math.round((col.neto - simFinancing) * 100) / 100;
 
       const saldoInicial = running;
-      const saldoFinal = saldoInicial + neto;
+      const saldoFinal = Math.round((saldoInicial + neto) * 100) / 100;
       running = saldoFinal;
 
       return {
         ...col,
-        bnaDue,
-        hipDue,
-        sgrDue,
-        sgrCurrentDue,
-        cardUsdArs,
         simFinancing,
-        totalDebts: col.deudasBancarias + simFinancing,
+        totalDebts: Math.round((col.deudasBancarias + simFinancing) * 100) / 100,
         saldoInicial,
         neto,
         saldoFinal,
@@ -102,7 +59,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       currentMonthEnd: cols[0]?.saldoFinal ?? 0,
       horizonEnd: cols[cols.length - 1]?.saldoFinal ?? 0,
     };
-  }, [flow.arsCols, flow.cardDebtUsd, flow.usdRate, flow.months, startYm]);
+  }, [flow.arsCols, flow.projectedDebtRows]);
 
   const q = searchQuery.trim().toLowerCase();
 
@@ -160,15 +117,15 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         dynamicSign: false,
         onClick: undefined as (() => void) | undefined,
       },
-      ...(simulation.cols.some((c) => Math.abs(c.cardUsdArs) > 0.005)
+      ...(simulation.cols.some((c) => Math.abs(c.tarjetaUsdArs) > 0.005)
         ? [
             {
-              key: 'cardUsdArs',
+              key: 'tarjetaUsdArs',
               label: `Pago tarjeta USD (en pesos · TC $ ${flow.usdRate})`,
               book: 'tarjetas-usd' as DiarioBookId,
-              sourceTab: 'planificador' as string | undefined,
-              sourceTabLabel: 'Ir a Planificador' as string | undefined,
-              values: simulation.cols.map((c) => -c.cardUsdArs),
+              sourceTab: 'presupuesto-egresos' as string | undefined,
+              sourceTabLabel: 'Ir a Estructura de Egresos' as string | undefined,
+              values: simulation.cols.map((c) => -c.tarjetaUsdArs),
               positive: false,
               negative: true,
               highlight: false,
@@ -256,29 +213,13 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
   }, [simulation.cols, flow.usdRate, q]);
 
   const financingDetailRows = useMemo(
-    () => [
-      {
-        id: 'sim-bna',
-        label: `Banco Nación (${DEFAULT_BNA_MONTHS}c UVA · ${DEFAULT_BNA_TNA}% TNA · desde feb-27)`,
-        values: simulation.cols.map((c) => -c.bnaDue),
-      },
-      {
-        id: 'sim-hip',
-        label: 'Banco Hipotecario / Procrear (ene $ 126k · feb+ $ 350k)',
-        values: simulation.cols.map((c) => -c.hipDue),
-      },
-      {
-        id: 'sim-sgr',
-        label: 'Garantizar SGR (6c dic–may · $ 180.091,13)',
-        values: simulation.cols.map((c) => -c.sgrDue),
-      },
-      {
-        id: 'sim-sgr-cur',
-        label: 'Préstamo BNA avalado (cuota corriente $ 104.000 desde ene-27)',
-        values: simulation.cols.map((c) => -c.sgrCurrentDue),
-      },
-    ],
-    [simulation.cols]
+    () =>
+      flow.projectedDebtRows.map((r) => ({
+        id: r.id,
+        label: r.sublabel ? `${r.label} · ${r.sublabel}` : r.label,
+        values: r.values,
+      })),
+    [flow.projectedDebtRows]
   );
 
   const filteredFinancingRows = useMemo(
@@ -332,18 +273,8 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         return fromDetail(flow.flowDetails.pagosEfectivo);
       case 'cuotasTarjeta':
         return fromDetail(flow.flowDetails.cuotasTarjeta);
-      case 'cardUsdArs':
-        return Math.abs(col.cardUsdArs) >= 0.005
-          ? [
-              {
-                id: `proj-card-usd-${idx}`,
-                concept: `Resumen tarjeta USD (USD ${flow.cardDebtUsd.toFixed(2)} × TC $ ${flow.usdRate})`,
-                detail: 'Cuenta 2.1.01.05 · Vencimiento enero',
-                amount: -col.cardUsdArs,
-                currency: 'ARS',
-              },
-            ]
-          : [];
+      case 'tarjetaUsdArs':
+        return fromDetail(flow.flowDetails.tarjetaUsd);
       case 'deudasBancarias':
         return fromDetail(flow.flowDetails.deudasBancarias);
       case 'simFinancing':
@@ -352,7 +283,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
           .map((r) => ({
             id: `proj-${r.id}-${idx}`,
             concept: r.label,
-            detail: 'Escenario de refinanciación seleccionado',
+            detail: 'Deuda proyectada registrada en Deudas',
             amount: r.values[idx],
             currency: 'ARS' as const,
           }));
@@ -372,7 +303,7 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         if (Math.abs(col.cobros) >= 0.005) parts.push({ id: `proj-n-c-${idx}`, concept: 'Cobros proyectados', amount: col.cobros, currency: 'ARS' });
         if (Math.abs(col.pagosEfectivo) >= 0.005) parts.push({ id: `proj-n-p-${idx}`, concept: 'Pagos operativos', amount: -col.pagosEfectivo, currency: 'ARS' });
         if (Math.abs(col.cuotasTarjeta) >= 0.005) parts.push({ id: `proj-n-t-${idx}`, concept: 'Tarjetas ARS', amount: -col.cuotasTarjeta, currency: 'ARS' });
-        if (Math.abs(col.cardUsdArs) >= 0.005) parts.push({ id: `proj-n-tusd-${idx}`, concept: 'Pago tarjeta USD (ARS)', amount: -col.cardUsdArs, currency: 'ARS' });
+        if (Math.abs(col.tarjetaUsdArs) >= 0.005) parts.push({ id: `proj-n-tusd-${idx}`, concept: 'Pago tarjeta USD (ARS)', amount: -col.tarjetaUsdArs, currency: 'ARS' });
         if (Math.abs(col.deudasBancarias) >= 0.005) parts.push({ id: `proj-n-d-${idx}`, concept: 'Deudas bancarias registradas', amount: -col.deudasBancarias, currency: 'ARS' });
         if (Math.abs(col.simFinancing) >= 0.005) parts.push({ id: `proj-n-s-${idx}`, concept: 'Financiaciones a negociar', amount: -col.simFinancing, currency: 'ARS' });
         if (Math.abs(col.otrosPagos) >= 0.005) parts.push({ id: `proj-n-o-${idx}`, concept: 'Otros pagos previstos', amount: -col.otrosPagos, currency: 'ARS' });

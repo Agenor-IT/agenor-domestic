@@ -131,7 +131,10 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
   );
 
   const totalDebtsBalance = useMemo(
-    () => debts.reduce((sum, item) => sum + (item.balance || 0), 0),
+    () =>
+      debts
+        .filter((d) => d.status !== 'projected')
+        .reduce((sum, item) => sum + (item.balance || 0), 0),
     [debts]
   );
 
@@ -492,7 +495,21 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
         </button>
       ),
     },
-    { key: 'type', label: 'Concepto', sortValue: (r) => r.type, render: (r) => r.type },
+    {
+      key: 'type',
+      label: 'Concepto',
+      sortValue: (r) => r.type,
+      render: (r) => (
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <span>{r.type}</span>
+          {r.status === 'projected' && (
+            <span className="rounded bg-[#1b2437] px-1.5 py-0.5 text-[10px] font-medium text-[#a2baff]">
+              En negociación
+            </span>
+          )}
+        </span>
+      ),
+    },
     {
       key: 'months',
       label: 'Cuotas',

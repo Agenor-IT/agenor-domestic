@@ -3,7 +3,7 @@ import type { DebtRepository } from '../application/debtRepository';
 import { installmentStatus, type AmortizationMethod, type Debt } from '../domain/debt';
 
 const projectionColumns = 'id,creditor_name,debt_type,total_principal,interest_rate_monthly,created_at,opened_on,original_principal,term_months,first_due_on,amortization_method';
-const columns = projectionColumns + ',operation_number,debt_relationship,nominal_annual_rate';
+const columns = projectionColumns + ',operation_number,debt_relationship,nominal_annual_rate,status';
 const legacyColumns = 'id,creditor_name,debt_type,total_principal,interest_rate_monthly,created_at';
 const localDate = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -24,6 +24,7 @@ interface DebtRow {
   operation_number?: string | null;
   debt_relationship?: string | null;
   nominal_annual_rate?: number | null;
+  status?: string | null;
 }
 
 function mapDebt(row: DebtRow): Debt {
@@ -36,6 +37,7 @@ function mapDebt(row: DebtRow): Debt {
     operationNumber: row.operation_number ?? undefined,
     relationship: row.debt_relationship ?? undefined,
     nominalAnnualRate: row.nominal_annual_rate == null ? undefined : Number(row.nominal_annual_rate),
+    status: row.status ?? 'active',
     terms: row.original_principal != null && row.term_months && row.first_due_on && row.amortization_method ? {
       principal: Number(row.original_principal),
       months: row.term_months,

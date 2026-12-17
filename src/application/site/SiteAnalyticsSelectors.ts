@@ -147,6 +147,14 @@ function isCardDebt(d: Debt): boolean {
   return c.includes('tarjeta') || c.includes('naranja');
 }
 
+function isUsdExpense(e: DomExpenseDTO): boolean {
+  return (e.currency ?? 'ARS') === 'USD';
+}
+
+function isProjectedDebt(d: Debt): boolean {
+  return d.status === 'projected';
+}
+
 function prevMonthYm(ym: string): string {
   const [yStr, mStr] = ym.split('-');
   const y = Number(yStr);
@@ -493,7 +501,8 @@ export function selectResumenData(data: DomesticSiteDataset) {
     (sum, b) => sum + pendingBillAmount(b).toAmount(),
     0
   );
-  const totalDebtBalance = data.debts.reduce((sum, d) => sum + (d.balance || 0), 0);
+  const confirmedDebts = data.debts.filter((d) => !isProjectedDebt(d));
+  const totalDebtBalance = confirmedDebts.reduce((sum, d) => sum + (d.balance || 0), 0);
   const cardDebt = data.accounts
     .filter((a) => a.code === '2.1.01.04')
     .reduce((s, a) => s + (balances.get(a.id) ?? 0), 0);
@@ -621,7 +630,7 @@ export function selectResumenData(data: DomesticSiteDataset) {
 
   // Creditors summary
   const creditorRows = data.creditors.map((c) => {
-    const creditorDebt = data.debts
+    const creditorDebt = confirmedDebts
       .filter((d) => d.creditor.toLowerCase() === c.name.toLowerCase())
       .reduce((s, d) => s + d.balance, 0);
     return {
@@ -714,6 +723,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
 
   const cardDebtScheduleById = new Map<string, Map<string, number>>();
   const bankDebtScheduleById = new Map<string, Map<string, number>>();
+  const projectedDebtScheduleById = new Map<string, Map<string, number>>();
   for (const d of data.debts) {
     if (d.balance <= 0 || !d.terms) continue;
     const perMonth = new Map<string, number>();
@@ -721,7 +731,9 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       const ym = inst.dueOn.slice(0, 7);
       perMonth.set(ym, (perMonth.get(ym) ?? 0) + inst.paymentCents / 100);
     }
-    if (isCardDebt(d)) {
+    if (isProjectedDebt(d)) {
+      projectedDebtScheduleById.set(d.id, perMonth);
+    } else if (isCardDebt(d)) {
       cardDebtScheduleById.set(d.id, perMonth);
     } else {
       bankDebtScheduleById.set(d.id, perMonth);
@@ -729,7 +741,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   }
 
   const isCashOrBankExpense = (e: DomExpenseDTO): boolean =>
-    e.defaultPaymentMethod !== 'card' || normalizeText(e.supplierName).includes('afip');
+    !isUsdExpense(e) && (e.defaultPaymentMethod !== 'card' || normalizeText(e.supplierName).includes('afip'));
 
   const isPlanZRecurringExpense = (e: DomExpenseDTO): boolean => {
     const hay = normalizeText(`${e.supplierName} ${e.concept}`);
@@ -747,8 +759,15 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   const cardRecurringOpexForMonth = (targetYm: string, idx: number): number =>
     round2(
       data.expenses
-        .filter((e) => e.status === 'activo' && !isCashOrBankExpense(e))
+        .filter((e) => e.status === 'activo' && !isUsdExpense(e) && !isCashOrBankExpense(e))
         .reduce((s, e) => s + cardExpenseCashOutForMonth(e, targetYm, idx), 0)
+    );
+
+  const cardRecurringUsdForMonth = (targetYm: string): number =>
+    round2(
+      data.expenses
+        .filter((e) => e.status === 'activo' && isUsdExpense(e))
+        .reduce((s, e) => s + getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, prevMonthYm(targetYm)), 0)
     );
 
   let runningArs = resumen.disponibleArs;
@@ -838,9 +857,17 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
             return (desc.includes('reintegro') || desc.includes('devolucion') || desc.includes('devolución')) && isTaxOrPerception(desc);
           })
           .reduce((s, tx) => s + tx.amount, 0);
-    const neto = cobros - pagosEfectivo - cuotasTarjeta - deudasBancarias - otrosPagos - compraUsdArs + reintegroImpuestos;
+    const cardDebtUsdDue = isCurrentPartial
+      ? 0
+      : idx === 1 && months[0] === startYm
+      ? resumen.cardDebtUsd
+      : cardRecurringUsdForMonth(ym);
+    const tarjetaUsdArs = isCurrentPartial ? 0 : round2(cardDebtUsdDue * rate);
+    const neto = round2(
+      cobros - pagosEfectivo - cuotasTarjeta - tarjetaUsdArs - deudasBancarias - otrosPagos - compraUsdArs + reintegroImpuestos
+    );
     const saldoInicial = runningArs;
-    const saldoFinal = saldoInicial + neto;
+    const saldoFinal = round2(saldoInicial + neto);
     runningArs = saldoFinal;
     return {
       ym,
@@ -848,6 +875,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       cobros,
       pagosEfectivo,
       cuotasTarjeta,
+      tarjetaUsdArs,
       deudasBancarias,
       otrosPagos,
       compraUsdArs,
@@ -860,8 +888,13 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   const usdCols = months.map((ym, idx) => {
     const saldoInicial = runningUsd;
     const usdMonth = usdActivityByMonth.get(ym);
+    const isCurrentPartial = idx === 0 && ym === startYm;
     const ingresosUsd = 0;
-    const cardDebtUsdDue = idx === 1 && months[0] === startYm ? resumen.cardDebtUsd : 0;
+    const cardDebtUsdDue = isCurrentPartial
+      ? 0
+      : idx === 1 && months[0] === startYm
+      ? resumen.cardDebtUsd
+      : cardRecurringUsdForMonth(ym);
     const egresosUsd = round2((usdMonth?.egresoUsd ?? 0) + cardDebtUsdDue);
     const compraUsd = usdMonth?.compraUsd ?? 0;
     const neto = round2(ingresosUsd - egresosUsd + compraUsd);
@@ -871,13 +904,25 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   });
 
   const bankDebtRows = data.debts
-    .filter((d) => d.balance > 0 && d.terms && !isCardDebt(d))
+    .filter((d) => !isProjectedDebt(d) && d.balance > 0 && d.terms && !isCardDebt(d))
     .map((d) => {
       const perMonth = bankDebtScheduleById.get(d.id);
       return {
         id: `bd-${d.id}`,
         creditor: d.creditor,
         concept: d.type,
+        values: months.map((ym) => -(perMonth?.get(ym) ?? 0)),
+      };
+    });
+
+  const projectedDebtRows = data.debts
+    .filter((d) => isProjectedDebt(d) && d.balance > 0 && d.terms)
+    .map((d) => {
+      const perMonth = projectedDebtScheduleById.get(d.id);
+      return {
+        id: `pd-${d.id}`,
+        label: d.creditor,
+        sublabel: d.type,
         values: months.map((ym) => -(perMonth?.get(ym) ?? 0)),
       };
     });
@@ -1031,7 +1076,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     }
   }
   for (const d of data.debts) {
-    if (d.balance <= 0 || !d.terms || !isCardDebt(d)) continue;
+    if (isProjectedDebt(d) || d.balance <= 0 || !d.terms || !isCardDebt(d)) continue;
     const perMonth = cardDebtScheduleById.get(d.id);
     cuotasTarjetaDetail.push({
       id: `fc-tc-d-${d.id}`,
@@ -1041,7 +1086,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     });
   }
   for (const e of data.expenses) {
-    if (e.status !== 'activo' || isCashOrBankExpense(e)) continue;
+    if (e.status !== 'activo' || isUsdExpense(e) || isCashOrBankExpense(e)) continue;
     const isPlanZ = isPlanZRecurringExpense(e);
     cuotasTarjetaDetail.push({
       id: `fc-tc-e-${e.id}`,
@@ -1052,6 +1097,30 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
           ? -cardExpenseCashOutForMonth(e, ym, idx)
           : 0
       ),
+    });
+  }
+
+  const tarjetaUsdDetail: FlowDetailRow[] = [];
+  if (months[0] === startYm && resumen.cardDebtUsd > 0 && months.length > 1) {
+    tarjetaUsdDetail.push({
+      id: 'fc-tusd-current',
+      label: `Resumen en curso · Tarjeta USD (USD ${resumen.cardDebtUsd.toFixed(2)} × TC $ ${rate})`,
+      sublabel: 'Cuenta 2.1.01.05 · Vencimiento enero',
+      values: months.map((_, idx) => (idx === 1 ? -round2(resumen.cardDebtUsd * rate) : 0)),
+    });
+  }
+  for (const e of data.expenses) {
+    if (e.status !== 'activo' || !isUsdExpense(e)) continue;
+    tarjetaUsdDetail.push({
+      id: `fc-tusd-e-${e.id}`,
+      label: e.supplierName,
+      sublabel: `${e.concept} · USD × TC $ ${rate}`,
+      values: months.map((ym, idx) => {
+        if (idx === 0 && ym === startYm) return 0;
+        if (idx === 1 && months[0] === startYm) return 0;
+        const usdAmt = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, prevMonthYm(ym));
+        return -round2(usdAmt * rate);
+      }),
     });
   }
 
@@ -1090,10 +1159,12 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     liquidAccountsArs: resumen.accountLiquidity.filter((a) => a.balanceUsd === 0),
     itemizedRows,
     bankDebtRows,
+    projectedDebtRows,
     flowDetails: {
       cobros: cobrosDetail,
       pagosEfectivo: pagosEfectivoDetail,
       cuotasTarjeta: cuotasTarjetaDetail,
+      tarjetaUsd: tarjetaUsdDetail,
       deudasBancarias: deudasBancariasDetail,
       otrosPagos: otrosPagosDetail,
     },
@@ -1174,7 +1245,20 @@ export function selectBudgetCellItems(
   data: DomesticSiteDataset,
   opts: { kind: 'income' | 'expense' | 'net' | 'tax' | 'usd'; month: string; category?: string }
 ): BreakdownLineItem[] {
-  if (opts.kind === 'usd') return [];
+  const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
+  if (opts.kind === 'usd') {
+    return data.expenses
+      .filter((e) => e.status === 'activo' && isUsdExpense(e))
+      .map((e) => ({
+        id: `bud-usd-e-${e.id}-${opts.month}`,
+        concept: e.supplierName,
+        detail: `${e.concept} · Tarjeta USD`,
+        category: e.category || 'Egresos en Dólares (USD)',
+        amount: getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, opts.month),
+        currency: 'USD' as const,
+      }))
+      .filter((i) => Math.abs(i.amount) >= 0.005);
+  }
   const items: BreakdownLineItem[] = [];
 
   if (opts.kind === 'income' || opts.kind === 'net') {
@@ -1198,8 +1282,10 @@ export function selectBudgetCellItems(
   if (opts.kind === 'expense' || opts.kind === 'net' || opts.kind === 'tax') {
     for (const e of data.expenses) {
       if (e.status !== 'activo') continue;
-      const amt = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, opts.month);
-      const cat = e.category || e.concept || 'Egresos';
+      const rawAmt = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, opts.month);
+      const isUsd = isUsdExpense(e);
+      const amt = isUsd ? Math.round(rawAmt * rate * 100) / 100 : rawAmt;
+      const cat = isUsd ? 'Egresos en Dólares (USD)' : e.category || e.concept || 'Egresos';
       if (opts.kind === 'tax' && !isTaxOrPerception(cat) && !isTaxOrPerception(e.concept)) {
         continue;
       }
@@ -1208,7 +1294,9 @@ export function selectBudgetCellItems(
       items.push({
         id: `bud-e-${e.id}-${opts.month}`,
         concept: e.supplierName,
-        detail: `${e.concept}${e.defaultPaymentMethod === 'card' ? ' · Tarjeta' : ' · Efectivo/Banco'}`,
+        detail: isUsd
+          ? `USD ${rawAmt.toFixed(2)} × TC $ ${rate} · ${e.concept}`
+          : `${e.concept}${e.defaultPaymentMethod === 'card' ? ' · Tarjeta' : ' · Efectivo/Banco'}`,
         category: cat,
         amount: opts.kind === 'net' ? -amt : amt,
         currency: 'ARS',
@@ -1217,7 +1305,7 @@ export function selectBudgetCellItems(
 
     if (opts.kind !== 'tax') {
       for (const d of data.debts) {
-        if (d.balance <= 0 || !d.terms) continue;
+        if (isProjectedDebt(d) || d.balance <= 0 || !d.terms) continue;
         const cat = `Deuda · ${d.creditor}`;
         if (opts.category && cat !== opts.category) continue;
         let debtMonthTotal = 0;
@@ -1325,7 +1413,7 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
 
   const budgetDebtSchedule: { category: string; perMonth: Map<string, number> }[] = [];
   for (const d of data.debts) {
-    if (d.balance <= 0 || !d.terms) continue;
+    if (isProjectedDebt(d) || d.balance <= 0 || !d.terms) continue;
     const perMonth = new Map<string, number>();
     for (const inst of projectInstallments(d.terms)) {
       const ym = inst.dueOn.slice(0, 7);
@@ -1339,6 +1427,7 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
     const expenseCats = new Map<string, number>();
     let income = 0;
     let expenseArs = 0;
+    let expenseUsd = 0;
     let tax = 0;
 
     for (const v of data.ventures) {
@@ -1352,6 +1441,12 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
     for (const e of data.expenses) {
       if (e.status !== 'activo') continue;
       const amt = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, ym);
+      if (isUsdExpense(e)) {
+        expenseUsd += amt;
+        const amtArs = Math.round(amt * rate * 100) / 100;
+        expenseCats.set('Egresos en Dólares (USD)', (expenseCats.get('Egresos en Dólares (USD)') ?? 0) + amtArs);
+        continue;
+      }
       const cat = e.category || e.concept || 'Egresos';
       expenseArs += amt;
       expenseCats.set(cat, (expenseCats.get(cat) ?? 0) + amt);
@@ -1370,7 +1465,7 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
     budgetByMonth.set(ym, {
       income,
       expenseArs,
-      expenseUsd: 0,
+      expenseUsd,
       tax,
       incomeCats,
       expenseCats,

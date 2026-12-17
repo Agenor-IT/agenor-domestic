@@ -133,6 +133,7 @@ export class SupabaseDomExpenseRepository {
       status: row.status as 'activo' | 'en_negociacion' | 'finalizado' | 'pausado',
       expenseType: (row.expense_type as 'fijo' | 'proyectado') || 'fijo',
       baseMonthlyAmount: Number(row.base_monthly_amount),
+      currency: row.currency === 'USD' ? 'USD' : 'ARS',
       monthlyProjections: typeof row.monthly_projections === 'object' && row.monthly_projections !== null
         ? (Array.isArray(row.monthly_projections)
             ? row.monthly_projections.reduce((acc: any, val: number, idx: number) => {
@@ -257,6 +258,7 @@ export class SupabaseDomExpenseRepository {
     const items = filtered.slice(start, start + pageSize);
 
     const active = all.filter(e => e.status === 'activo');
+    const activeArs = active.filter(e => (e.currency ?? 'ARS') !== 'USD');
     return {
       items,
       totalCount: filtered.length,
@@ -266,9 +268,9 @@ export class SupabaseDomExpenseRepository {
       summary: {
         activeCount: active.length,
         totalCount: all.length,
-        totalDomesticMonthly: active.filter(e => e.sourceType === 'domestico').reduce((s, e) => s + e.baseMonthlyAmount, 0),
-        totalBusinessMonthly: active.filter(e => e.sourceType === 'emprendimiento').reduce((s, e) => s + e.baseMonthlyAmount, 0),
-        totalMonthlyAll: active.reduce((s, e) => s + e.baseMonthlyAmount, 0)
+        totalDomesticMonthly: activeArs.filter(e => e.sourceType === 'domestico').reduce((s, e) => s + e.baseMonthlyAmount, 0),
+        totalBusinessMonthly: activeArs.filter(e => e.sourceType === 'emprendimiento').reduce((s, e) => s + e.baseMonthlyAmount, 0),
+        totalMonthlyAll: activeArs.reduce((s, e) => s + e.baseMonthlyAmount, 0)
       },
       tabCounts: {
         todos: all.length,
@@ -353,6 +355,7 @@ export class SupabaseDomExpenseRepository {
       expense_type: expense.expenseType || 'fijo',
       source_type: expense.sourceType || 'domestico',
       base_monthly_amount: expense.baseMonthlyAmount || 0,
+      currency: expense.currency || 'ARS',
       monthly_projections: expense.monthlyProjections || {},
       default_payment_method: expense.defaultPaymentMethod || 'cash',
       payment_condition: expense.paymentCondition || 'contado',
@@ -379,6 +382,7 @@ export class SupabaseDomExpenseRepository {
             status: data.status,
             expenseType: (data.expense_type as 'fijo' | 'proyectado') || 'fijo',
             baseMonthlyAmount: Number(data.base_monthly_amount),
+            currency: data.currency === 'USD' ? 'USD' : 'ARS',
             monthlyProjections: data.monthly_projections || {},
             defaultPaymentMethod: data.default_payment_method,
             paymentCondition: expense.paymentCondition || 'contado',
@@ -413,6 +417,7 @@ export class SupabaseDomExpenseRepository {
             status: data.status,
             expenseType: (data.expense_type as 'fijo' | 'proyectado') || 'fijo',
             baseMonthlyAmount: Number(data.base_monthly_amount),
+            currency: data.currency === 'USD' ? 'USD' : 'ARS',
             monthlyProjections: data.monthly_projections || {},
             defaultPaymentMethod: data.default_payment_method,
             paymentCondition: expense.paymentCondition || 'contado',

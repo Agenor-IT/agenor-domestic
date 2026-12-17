@@ -12,6 +12,7 @@ export interface DomExpenseDTO {
   expenseType?: ExpenseNatureType;
   status: 'activo' | 'en_negociacion' | 'finalizado' | 'pausado';
   baseMonthlyAmount: number;
+  currency?: 'ARS' | 'USD';
   monthlyProjections: Record<string, number>;
   defaultPaymentMethod: 'cash' | 'card' | 'debit';
   paymentCondition?: ExpensePaymentCondition;
@@ -53,6 +54,10 @@ export class DomExpense {
 
   get baseMonthlyAmount(): number {
     return this.dto.baseMonthlyAmount;
+  }
+
+  get currency(): 'ARS' | 'USD' {
+    return this.dto.currency || 'ARS';
   }
 
   get monthlyProjections(): Record<string, number> {

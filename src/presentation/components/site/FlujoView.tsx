@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   DiarioBookId,
   DomesticSiteDataset,
+  getProjectionAmount,
   selectFlowProjection,
 } from '../../../application/site/SiteAnalyticsSelectors';
 import { PeriodFilterState, formatMonthLabel, resolveMatrixMonths } from '../../../domain/shared/PeriodFilter';
@@ -11,7 +12,7 @@ import { SiteDetailsAccordion, formatArs, formatUsd } from './SitePrimitives';
 import { FlujoProyectadoPanel } from './FlujoProyectadoPanel';
 import type { SourceBreakdownItem, SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
-type FlowDetailKey = 'cobros' | 'pagosEfectivo' | 'cuotasTarjeta' | 'deudasBancarias' | 'otrosPagos';
+type FlowDetailKey = 'cobros' | 'pagosEfectivo' | 'cuotasTarjeta' | 'tarjetaUsd' | 'deudasBancarias' | 'otrosPagos';
 
 interface FlujoViewProps {
   dataset: DomesticSiteDataset;
@@ -43,6 +44,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
     cobros: false,
     pagosEfectivo: false,
     cuotasTarjeta: false,
+    tarjetaUsd: false,
     deudasBancarias: false,
     otrosPagos: false,
   });
@@ -104,6 +106,17 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         negative: true,
         dynamicSign: false,
         detailKey: 'cuotasTarjeta' as FlowDetailKey,
+      },
+      {
+        key: 'tarjetaUsdArs',
+        label: `Pago tarjeta USD (en pesos · TC $ ${flow.usdRate})`,
+        book: 'tarjetas-usd' as DiarioBookId,
+        sourceTab: 'presupuesto-egresos',
+        sourceTabLabel: 'Ir a Estructura de Egresos',
+        values: flow.arsCols.map((c) => -c.tarjetaUsdArs),
+        negative: true,
+        dynamicSign: false,
+        detailKey: 'tarjetaUsd' as FlowDetailKey,
       },
       {
         key: 'deudasBancarias',
@@ -233,6 +246,8 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         return fromDetail(flow.flowDetails.pagosEfectivo);
       case 'cuotasTarjeta':
         return fromDetail(flow.flowDetails.cuotasTarjeta);
+      case 'tarjetaUsdArs':
+        return fromDetail(flow.flowDetails.tarjetaUsd);
       case 'deudasBancarias':
         return fromDetail(flow.flowDetails.deudasBancarias);
       case 'otrosPagos':
@@ -275,6 +290,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         if (Math.abs(col.cobros) >= 0.005) parts.push({ id: `real-n-c-${idx}`, concept: 'Cobros previstos', amount: col.cobros, currency: 'ARS' });
         if (Math.abs(col.pagosEfectivo) >= 0.005) parts.push({ id: `real-n-p-${idx}`, concept: 'Pagos operativos', amount: -col.pagosEfectivo, currency: 'ARS' });
         if (Math.abs(col.cuotasTarjeta) >= 0.005) parts.push({ id: `real-n-t-${idx}`, concept: 'Pagos de tarjeta de crédito', amount: -col.cuotasTarjeta, currency: 'ARS' });
+        if (Math.abs(col.tarjetaUsdArs) >= 0.005) parts.push({ id: `real-n-tusd-${idx}`, concept: 'Pago tarjeta USD (ARS)', amount: -col.tarjetaUsdArs, currency: 'ARS' });
         if (Math.abs(col.deudasBancarias) >= 0.005) parts.push({ id: `real-n-d-${idx}`, concept: 'Deudas bancarias y financieras', amount: -col.deudasBancarias, currency: 'ARS' });
         if (Math.abs(col.otrosPagos) >= 0.005) parts.push({ id: `real-n-o-${idx}`, concept: 'Otros pagos previstos', amount: -col.otrosPagos, currency: 'ARS' });
         if (Math.abs(col.compraUsdArs) >= 0.005) parts.push({ id: `real-n-u-${idx}`, concept: 'Compra de dólares', amount: -col.compraUsdArs, currency: 'ARS' });
@@ -309,13 +325,33 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
       case 'egresosUsd': {
         const items: SourceBreakdownItem[] = [];
         if (col.cardDebtUsdDue > 0.005) {
-          items.push({
-            id: `real-usd-card-${idx}`,
-            concept: 'Deuda en tarjeta de crédito USD (resumen a vencer)',
-            detail: 'Cuenta 2.1.01.05 · Vencimiento mes próximo',
-            amount: -col.cardDebtUsdDue,
-            currency: 'USD',
-          });
+          if (idx === 1 && flow.months[0] === startYm) {
+            items.push({
+              id: `real-usd-card-${idx}`,
+              concept: 'Deuda en tarjeta de crédito USD (resumen a vencer)',
+              detail: 'Cuenta 2.1.01.05 · Vencimiento enero',
+              amount: -col.cardDebtUsdDue,
+              currency: 'USD',
+            });
+          } else {
+            const [yStr, mStr] = col.ym.split('-');
+            const yNum = Number(yStr);
+            const mNum = Number(mStr);
+            const prevYm = mNum === 1 ? `${yNum - 1}-12` : `${yNum}-${String(mNum - 1).padStart(2, '0')}`;
+            for (const e of dataset.expenses) {
+              if (e.status !== 'activo' || (e.currency ?? 'ARS') !== 'USD') continue;
+              const amt = getProjectionAmount(e.monthlyProjections, e.baseMonthlyAmount, prevYm);
+              if (amt > 0.005) {
+                items.push({
+                  id: `real-usd-exp-rec-${e.id}-${idx}`,
+                  concept: e.supplierName,
+                  detail: `${e.concept} (pago al vto. mes sig.)`,
+                  amount: -amt,
+                  currency: 'USD',
+                });
+              }
+            }
+          }
         }
         const otherUsd = Math.round((col.egresosUsd - col.cardDebtUsdDue) * 100) / 100;
         if (otherUsd > 0.005) {
@@ -416,6 +452,18 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
         positive: false,
         rows: filterRows(flow.flowDetails.cuotasTarjeta),
         totals: flow.arsCols.map((c) => -c.cuotasTarjeta),
+      },
+      {
+        key: 'tarjetaUsd',
+        book: 'tarjetas-usd',
+        sourceTab: 'presupuesto-egresos',
+        sourceTabLabel: 'Ir a Estructura de Egresos',
+        title: 'Detalle de pagos de tarjeta USD (en pesos)',
+        totalLabel: 'Total pagos tarjeta USD (ARS)',
+        emptyMessage: 'No hay egresos recurrentes ni saldo USD en tarjeta.',
+        positive: false,
+        rows: filterRows(flow.flowDetails.tarjetaUsd),
+        totals: flow.arsCols.map((c) => -c.tarjetaUsdArs),
       },
       {
         key: 'deudasBancarias',
