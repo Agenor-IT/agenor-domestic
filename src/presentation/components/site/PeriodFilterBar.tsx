@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { RefreshCw, Search, X } from 'lucide-react';
+import { SlidersHorizontal, RefreshCw, Search, X } from 'lucide-react';
 import {
   PeriodFilterMode,
   PeriodFilterState,
@@ -46,6 +46,7 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
   defaultMode = 'mes',
 }) => {
   const [draft, setDraft] = useState<PeriodFilterState>(filter);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
 
   useEffect(() => {
     setDraft(filter);
@@ -68,8 +69,34 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
   };
 
   return (
-    <div className="site-card p-3.5 sm:p-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+    <div className="site-card p-2.5 sm:p-4">
+      <div className="flex items-center justify-between gap-2 sm:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileExpanded((prev) => !prev)}
+          aria-expanded={mobileExpanded}
+          className="inline-flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--text)]"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--navy)]" />
+          <span className="truncate">
+            {MODE_OPTIONS.find((o) => o.value === filter.mode)?.label ?? 'Período'}
+            {filter.mode === 'mes' && filter.mesFiltro ? ` · ${filter.mesFiltro}` : ''}
+            {searchQuery ? ` · "${searchQuery}"` : ''}
+          </span>
+        </button>
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            aria-label="Actualizar"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--text)] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          </button>
+        )}
+      </div>
+      <div className={`${mobileExpanded ? 'mt-2.5 flex' : 'hidden'} flex-col gap-3 sm:mt-0 sm:flex lg:flex-row lg:items-end lg:justify-between`}>
         <form
           aria-label="Filtrar por período"
           onSubmit={handleSubmit}

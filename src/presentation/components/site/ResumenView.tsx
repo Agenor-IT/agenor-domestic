@@ -237,24 +237,24 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Header */}
       <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
+        <div className="flex items-baseline justify-between gap-2 sm:block">
+          <p className="text-[11px] sm:text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
             {periodInfo.label}
           </p>
-          <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
             Resumen financiero
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
-          <span>Datos en vivo · Supabase</span>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-[var(--muted)]">
+          <span className="hidden sm:inline">Datos en vivo · Supabase</span>
           {onOpenTransfer && (
             <button
               type="button"
               onClick={onOpenTransfer}
-              className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+              className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 sm:px-3 sm:py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
             >
               Transferir
             </button>
@@ -263,7 +263,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
             <button
               type="button"
               onClick={onOpenUsdExchange}
-              className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
+              className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 sm:px-3 sm:py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
             >
               USD
             </button>
@@ -271,7 +271,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           <button
             type="button"
             onClick={onNewTransaction}
-            className="rounded-lg border border-[#3b507a] bg-[#1b2437] px-3 py-1.5 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
+            className="hidden sm:inline-flex rounded-lg border border-[#3b507a] bg-[#1b2437] px-3 py-1.5 text-xs font-medium text-[#a2baff] hover:bg-[#26334e]"
           >
             + Nuevo movimiento
           </button>
@@ -288,29 +288,29 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
       />
 
       {/* Indicadores principales */}
-      <section aria-label="Indicadores principales" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="Indicadores principales" className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
         <button
           type="button"
           onClick={() => onNavigate('diario/caja')}
-          className="site-hero-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+          className="site-hero-card min-w-0 p-2.5 sm:p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
-          <p className="text-xs font-medium text-[var(--muted)]">Efectivo en Caja</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--text)] tabular-nums">
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Efectivo en Caja</p>
+          <p className="mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight text-[var(--text)] tabular-nums truncate">
             {formatArs(resumen.cashBalanceArs)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Saldo disponible en efectivo</p>
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] truncate">Disponible efectivo</p>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('diario/bancos')}
-          className="site-hero-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+          className="site-hero-card min-w-0 p-2.5 sm:p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
-          <p className="text-xs font-medium text-[var(--muted)]">Caja de Ahorro</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--text)] tabular-nums">
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Caja de Ahorro</p>
+          <p className="mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight text-[var(--text)] tabular-nums truncate">
             {formatArs(resumen.bankBalanceArs)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)] tabular-nums">
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] tabular-nums truncate">
             {formatUsd(resumen.disponibleUsd)} aparte
           </p>
         </button>
@@ -318,77 +318,77 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('diario/tarjetas')}
-          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+          className="site-card min-w-0 p-2.5 sm:p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
-          <p className="text-xs font-medium text-[var(--muted)]">Deuda en Tarjeta</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--red)] tabular-nums">
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Deuda en Tarjeta</p>
+          <p className="mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight text-[var(--red)] tabular-nums truncate">
             {formatArs(resumen.cardDebt)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)] tabular-nums">
-            {formatUsd(resumen.cardDebtUsd)} en dólares aparte
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] tabular-nums truncate">
+            {formatUsd(resumen.cardDebtUsd)} USD aparte
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('creditos')}
-          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+          className="site-card min-w-0 p-2.5 sm:p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
-          <p className="text-xs font-medium text-[var(--muted)]">Disponible en Tarjeta</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--green)] tabular-nums">
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Disponible Tarjeta</p>
+          <p className="mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight text-[var(--green)] tabular-nums truncate">
             {formatArs(resumen.cardAvailableCredit)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)] tabular-nums">
-            Límite {formatArs(resumen.cardCreditLimit)}
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] tabular-nums truncate">
+            Lím. {formatArs(resumen.cardCreditLimit)}
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('diario/ingresos')}
-          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+          className="site-card min-w-0 p-2.5 sm:p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
-          <p className="text-xs font-medium text-[var(--muted)]">Cobrado a la fecha</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--green)] tabular-nums">
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Cobrado a la fecha</p>
+          <p className="mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight text-[var(--green)] tabular-nums truncate">
             {formatArs(resumen.ingresosPeriodo)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Ingresos registrados del período</p>
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] truncate">Ingresos del período</p>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('diario/egresos')}
-          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+          className="site-card min-w-0 p-2.5 sm:p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
-          <p className="text-xs font-medium text-[var(--muted)]">Pagado a la fecha</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--red)] tabular-nums">
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Pagado a la fecha</p>
+          <p className="mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight text-[var(--red)] tabular-nums truncate">
             {formatArs(resumen.gastosPeriodo)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Egresos en pesos del período</p>
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] truncate">Egresos del período</p>
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('deudas')}
-          className="site-card p-4 text-left transition-colors hover:border-[var(--navy)]"
+          className="site-card min-w-0 p-2.5 sm:p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
-          <p className="text-xs font-medium text-[var(--muted)]">Deuda a Largo Plazo</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--warn,#f1c27b)] tabular-nums">
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Deuda Largo Plazo</p>
+          <p className="mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight text-[var(--warn,#f1c27b)] tabular-nums truncate">
             {formatArs(resumen.totalDebtBalance)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Préstamos y cuotas futuras</p>
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] truncate">Préstamos y cuotas</p>
         </button>
 
-        <div className="site-card p-4">
-          <p className="text-xs font-medium text-[var(--muted)]">Resultado del período</p>
+        <div className="site-card min-w-0 p-2.5 sm:p-4">
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Resultado período</p>
           <p
-            className={`mt-1.5 text-2xl font-semibold tracking-tight tabular-nums ${
+            className={`mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight tabular-nums truncate ${
               resumen.resultadoPeriodo >= 0 ? 'text-[var(--green)]' : 'text-[var(--red)]'
             }`}
           >
             {formatArs(resumen.resultadoPeriodo)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Cobrado menos pagado en pesos</p>
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] truncate">Cobrado − pagado</p>
         </div>
       </section>
 
