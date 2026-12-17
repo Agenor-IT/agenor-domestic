@@ -667,4 +667,82 @@ describe('SiteAnalyticsSelectors', () => {
     expect(flow.projectedDebtRows[0].values[1]).toBe(-0);
     expect(flow.projectedDebtRows[0].values[2]).toBe(-50000);
   });
+
+  it('applies global ipcMonthlyRate consistently across flow, budget, comparison, and drilldown items', () => {
+    const ds: DomesticSiteDataset = {
+      ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      ipcMonthlyRate: 1.53,
+      ipcBaseYm: '2026-12',
+      ventures: [
+        {
+          id: 'v-emp',
+          personaPadreId: 1,
+          clientName: 'Cliente Software',
+          projectName: 'Licencia mensual',
+          category: 'Servicios',
+          sourceType: 'emprendimiento',
+          incomeType: 'fijo',
+          defaultPaymentMethod: 'cash',
+          baseMonthlyAmount: 1000000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+        {
+          id: 'v-alq',
+          personaPadreId: 1,
+          clientName: 'Inquilino Residencial',
+          projectName: 'Alquiler',
+          category: 'Alquileres',
+          sourceType: 'alquiler',
+          incomeType: 'fijo',
+          defaultPaymentMethod: 'cash',
+          baseMonthlyAmount: 500000,
+          monthlyProjections: {},
+          status: 'activo',
+        },
+        {
+          id: 'v-ext',
+          personaPadreId: 1,
+          clientName: 'Venta puntual',
+          projectName: 'Extraordinario',
+          category: 'Venta de Bienes',
+          sourceType: 'extraordinario',
+          incomeType: 'proyectado',
+          defaultPaymentMethod: 'cash',
+          baseMonthlyAmount: 100000,
+          monthlyProjections: { '2027-02': 250000 },
+          status: 'activo',
+        },
+      ],
+    };
+
+    const months = ['2026-12', '2027-01', '2027-02', '2027-05'];
+    const flow = selectFlowProjection(ds, '2026-12', months);
+    const cmpFromJan = selectMonthlyComparison(ds, '2026-01', months);
+
+    const r = 0.0153;
+    const empJan = Math.round(1000000 * Math.pow(1 + r, 1) * 100) / 100;
+    const empFeb = Math.round(1000000 * Math.pow(1 + r, 2) * 100) / 100;
+    const empMay = Math.round(1000000 * Math.pow(1 + r, 5) * 100) / 100;
+    const alqQ1 = Math.round(500000 * Math.pow(1 + r, 4) * 100) / 100;
+    const alqQ2 = Math.round(500000 * Math.pow(1 + r, 8) * 100) / 100;
+
+    expect(flow.arsCols[0].cobros).toBe(1600000);
+    expect(flow.arsCols[1].cobros).toBe(Math.round((empJan + alqQ1 + 100000) * 100) / 100);
+    // Manual override on v-ext for 2027-02 takes precedence over base/IPC
+    expect(flow.arsCols[2].cobros).toBe(Math.round((empFeb + alqQ1 + 250000) * 100) / 100);
+    expect(flow.arsCols[3].cobros).toBe(Math.round((empMay + alqQ2 + 100000) * 100) / 100);
+
+    months.forEach((ym, idx) => {
+      const flowDetailSum = Math.round(flow.flowDetails.cobros.reduce((s, row) => s + (row.values[idx] ?? 0), 0) * 100) / 100;
+      const cmpIncome = cmpFromJan.budgetByMonth.get(ym)?.income ?? 0;
+      const drilldownSum = Math.round(
+        selectBudgetCellItems(ds, { kind: 'income', month: ym }).reduce((s, it) => s + it.amount, 0) * 100
+      ) / 100;
+
+      expect(flowDetailSum).toBe(flow.arsCols[idx].cobros);
+      expect(cmpIncome).toBe(flow.arsCols[idx].cobros);
+      expect(drilldownSum).toBe(flow.arsCols[idx].cobros);
+    });
+  });
 });

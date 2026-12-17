@@ -245,6 +245,25 @@ export const App: React.FC = () => {
   });
   const usdExchangeRate = usdRateQuery.data ?? 1550;
 
+  const ipcRateQuery = useQuery({
+    queryKey: ['domestic', 'ipc-rate', personaPadreId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('dom_parameters')
+        .select('param_value')
+        .eq('persona_padre_id', personaPadreId)
+        .eq('param_key', 'ipc_monthly_rate')
+        .maybeSingle();
+      if (error || !data?.param_value) return 0;
+      const raw = typeof data.param_value === 'number'
+        ? data.param_value
+        : Number((data.param_value as { rate?: number })?.rate ?? 0);
+      return Number.isFinite(raw) && raw >= 0 && raw <= 50 ? raw : 0;
+    },
+  });
+  const ipcMonthlyRate = ipcRateQuery.data ?? 0;
+  const ipcBaseYm = argentinaDate().slice(0, 7);
+
   const siteDataset = useMemo<DomesticSiteDataset>(() => ({
     accounts: dbAccounts,
     transactions,
@@ -258,6 +277,8 @@ export const App: React.FC = () => {
     cashSnapshot: cashSnapshotQuery.data ?? null,
     periodFilter,
     usdExchangeRate,
+    ipcMonthlyRate,
+    ipcBaseYm,
   }), [
     dbAccounts,
     transactions,
@@ -271,6 +292,8 @@ export const App: React.FC = () => {
     cashSnapshotQuery.data,
     periodFilter,
     usdExchangeRate,
+    ipcMonthlyRate,
+    ipcBaseYm,
   ]);
 
   const refreshAccounts = useCallback(() => {
@@ -615,6 +638,34 @@ export const App: React.FC = () => {
     void queryClient.invalidateQueries({ queryKey: ['domestic', 'usd-rate', personaPadreId] });
   };
 
+  const saveIpcMonthlyRate = async (rate: number) => {
+    if (!Number.isFinite(rate) || rate < 0 || rate > 50) throw new Error('Porcentaje de IPC inválido (0 a 50).');
+    const { data: existing } = await supabase
+      .from('dom_parameters')
+      .select('id')
+      .eq('persona_padre_id', personaPadreId)
+      .eq('param_key', 'ipc_monthly_rate')
+      .maybeSingle();
+    if (existing?.id) {
+      const { error } = await supabase
+        .from('dom_parameters')
+        .update({ param_value: { rate }, updated_at: new Date().toISOString() })
+        .eq('id', existing.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await supabase
+        .from('dom_parameters')
+        .insert({
+          persona_padre_id: personaPadreId,
+          param_key: 'ipc_monthly_rate',
+          param_value: { rate },
+          description: 'IPC mensual proyectado (%) para ingresos',
+        });
+      if (error) throw new Error(error.message);
+    }
+    void queryClient.invalidateQueries({ queryKey: ['domestic', 'ipc-rate', personaPadreId] });
+  };
+
   const handleQuickTransfer = async (data: QuickTransferData) => {
     const accs = await accountingRepo.getAccounts(personaPadreId);
     const fromAcc = accs.find(a => a.id === data.fromAccountId && !a.isArchived);
@@ -855,6 +906,7 @@ export const App: React.FC = () => {
               periodFilter={matrixPeriodFilter}
               onApplyPeriod={setMatrixPeriodFilter}
               onOpenCardsPlanner={() => handleTabChange('planificador')}
+              onSaveIpcRate={saveIpcMonthlyRate}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
               onOpenInDiario={handleOpenInFullDiario}
@@ -885,6 +937,7 @@ export const App: React.FC = () => {
               onApplyPeriod={setMatrixPeriodFilter}
               onOpenBudgetEditor={() => handleTabChange('presupuesto-editor')}
               onSaveUsdRate={saveUsdExchangeRate}
+              onSaveIpcRate={saveIpcMonthlyRate}
               onRefresh={invalidateAllDomesticQueries}
               onDrilldown={setDrilldownReq}
               onNavigateTab={handleTabChange}
@@ -1047,6 +1100,8 @@ export const App: React.FC = () => {
                 <VenturesPanel
                   key={personaPadreId}
                   transactions={transactions}
+                  ipcMonthlyRate={ipcMonthlyRate}
+                  onSaveIpcRate={saveIpcMonthlyRate}
                   onVenturesChange={invalidateAllDomesticQueries}
                 />
               )}

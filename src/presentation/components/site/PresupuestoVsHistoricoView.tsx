@@ -136,7 +136,7 @@ export const PresupuestoVsHistoricoView: React.FC<PresupuestoVsHistoricoViewProp
     ym: string,
     category?: string
   ): SourceBreakdownItem[] => {
-    const budgetItems = selectBudgetCellItems(dataset, { kind, month: ym, category }).map((it) => ({
+    const budgetItems = selectBudgetCellItems(dataset, { kind, month: ym, category, baseYm: dataset.ipcBaseYm }).map((it) => ({
       ...it,
       id: `cmp-${it.id}`,
       detail: `Presupuestado · ${it.detail || ''}`.replace(/ · $/, ''),

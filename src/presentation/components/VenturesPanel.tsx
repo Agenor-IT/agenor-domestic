@@ -33,7 +33,11 @@ import { INITIAL_MONTHS } from '../../domain/shared/initialSeedData';
 import { argentinaDate } from '../../domain/shared/argentinaDate';
 import { formatDateShort } from '../../domain/shared/PeriodFilter';
 import type { TransactionItem } from './TransactionsPanel';
-import { resolveVentureLatestCollection, resolveVentureProjectedAmount } from '../../application/site/SiteAnalyticsSelectors';
+import {
+  legacyMonthKeyToYm,
+  resolveVentureLatestCollection,
+  resolveVentureProjectedAmount,
+} from '../../application/site/SiteAnalyticsSelectors';
 
 const SOURCE_TYPES: { id: IncomeSourceType; label: string; icon: any }[] = [
   { id: 'emprendimiento', label: 'Emprendimiento', icon: Briefcase },
@@ -55,10 +59,16 @@ const CATEGORIES = [
 
 interface VenturesPanelProps {
   transactions?: TransactionItem[];
+  ipcMonthlyRate?: number;
+  onSaveIpcRate?: (rate: number) => Promise<void>;
   onVenturesChange?: () => void;
 }
 
-export const VenturesPanel: React.FC<VenturesPanelProps> = ({ transactions = [], onVenturesChange }) => {
+export const VenturesPanel: React.FC<VenturesPanelProps> = ({
+  transactions = [],
+  ipcMonthlyRate,
+  onVenturesChange,
+}) => {
   const { personaPadreId } = useDomesticAccess();
   const query = useDomesticVentures(personaPadreId);
   const loading = query.isPending;
@@ -108,24 +118,36 @@ export const VenturesPanel: React.FC<VenturesPanelProps> = ({ transactions = [],
   const [baseMonthlyAmount, setBaseMonthlyAmount] = useState<number>(500000);
   const [defaultPaymentMethod, setDefaultPaymentMethod] = useState<'cash' | 'card' | 'debit'>('cash');
   const [notes, setNotes] = useState<string>('');
-  const [ipcIncreasePercent, setIpcIncreasePercent] = useState<string>('1.5');
+  const [ipcIncreasePercent, setIpcIncreasePercent] = useState<string>(String(ipcMonthlyRate ?? 1.53));
+
+  useEffect(() => {
+    if (ipcMonthlyRate !== undefined) {
+      setIpcIncreasePercent(String(ipcMonthlyRate));
+    }
+  }, [ipcMonthlyRate]);
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   const domainVentures = useMemo(() => (query.data ?? []).map(v => new DomVenture(v)), [query.data]);
   const currentYm = argentinaDate().slice(0, 7);
+  const nextYm = useMemo(() => {
+    const [y, m] = currentYm.split('-').map(Number);
+    return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+  }, [currentYm]);
 
   const collectionInfoById = useMemo(() => {
-    const map = new Map<string, { latest: { amount: number; date: string } | null; projected: number }>();
+    const map = new Map<string, { latest: { amount: number; date: string } | null; projected: number; nextProjected: number }>();
+    const rate = ipcMonthlyRate ?? 0;
     domainVentures.forEach(venture => {
       map.set(venture.id, {
         latest: resolveVentureLatestCollection(venture.dto, transactions),
-        projected: resolveVentureProjectedAmount(venture.dto, currentYm, transactions),
+        projected: resolveVentureProjectedAmount(venture.dto, currentYm, transactions, { baseYm: currentYm, ipcMonthlyRate: rate }),
+        nextProjected: resolveVentureProjectedAmount(venture.dto, nextYm, transactions, { baseYm: currentYm, ipcMonthlyRate: rate }),
       });
     });
     return map;
-  }, [domainVentures, transactions, currentYm]);
+  }, [domainVentures, transactions, currentYm, nextYm, ipcMonthlyRate]);
 
   // KPIs
   const sourceCounts = useMemo(() => {
@@ -249,15 +271,7 @@ export const VenturesPanel: React.FC<VenturesPanelProps> = ({ transactions = [],
     setFeedback(null);
 
     const baseVal = baseMonthlyAmount || 0;
-
-    let projections = editingVenture?.monthlyProjections || {};
-    if (modalMode === 'nuevo' || Object.keys(projections).length === 0) {
-      projections = INITIAL_MONTHS.reduce((acc, month, i) => {
-        const factor = Math.pow(1 + (parseFloat(ipcIncreasePercent) || 1) / 100, i);
-        acc[month] = Math.round(baseVal * factor);
-        return acc;
-      }, {} as Record<string, number>);
-    }
+    const projections = editingVenture?.monthlyProjections || {};
 
     const payload: Partial<DomVentureDTO> = {
       id: editingVenture?.id,
@@ -322,8 +336,17 @@ export const VenturesPanel: React.FC<VenturesPanelProps> = ({ transactions = [],
   const handleOpenProjectionGrid = (v: DomVentureDTO) => {
     setSelectedVentureForGrid(v);
     const existing = v.monthlyProjections || {};
+    const rate = ipcMonthlyRate ?? 0;
     const fullGrid = INITIAL_MONTHS.reduce((acc, month) => {
-      acc[month] = existing[month] !== undefined ? existing[month] : v.baseMonthlyAmount;
+      if (existing[month] !== undefined) {
+        acc[month] = existing[month];
+      } else {
+        const ym = legacyMonthKeyToYm(month) ?? currentYm;
+        acc[month] = resolveVentureProjectedAmount(v, ym, transactions, {
+          baseYm: currentYm,
+          ipcMonthlyRate: rate,
+        });
+      }
       return acc;
     }, {} as Record<string, number>);
 
@@ -334,14 +357,50 @@ export const VenturesPanel: React.FC<VenturesPanelProps> = ({ transactions = [],
   const handleApplyGlobalIncrease = () => {
     const rate = (parseFloat(ipcIncreasePercent) || 0) / 100;
     if (!selectedVentureForGrid) return;
-    const base = selectedVentureForGrid.baseMonthlyAmount;
+    const info = collectionInfoById.get(selectedVentureForGrid.id);
+    const base = info?.latest
+      ? Math.max(info.latest.amount, selectedVentureForGrid.baseMonthlyAmount)
+      : selectedVentureForGrid.baseMonthlyAmount;
+    const isRent =
+      selectedVentureForGrid.sourceType === 'alquiler' ||
+      selectedVentureForGrid.category.toLowerCase().includes('alquiler');
+    const isExtra = selectedVentureForGrid.sourceType === 'extraordinario';
 
     const newGrid = INITIAL_MONTHS.reduce((acc, month, idx) => {
-      acc[month] = Math.round(base * Math.pow(1 + rate, idx));
+      if (idx === 0 || isExtra || rate <= 0) {
+        acc[month] = Math.round(base);
+      } else if (isRent) {
+        const quads = Math.floor((idx - 1) / 4) + 1;
+        acc[month] = Math.round(base * Math.pow(1 + rate, quads * 4));
+      } else {
+        acc[month] = Math.round(base * Math.pow(1 + rate, idx));
+      }
       return acc;
     }, {} as Record<string, number>);
 
     setTempGridProjections(newGrid);
+  };
+
+  const handleUseGlobalIpcAutomatic = async () => {
+    if (!selectedVentureForGrid) return;
+    setSubmitting(true);
+    try {
+      await repository.saveVenture(
+        {
+          ...selectedVentureForGrid,
+          monthlyProjections: {},
+        },
+        personaPadreId
+      );
+      setIsProjectionGridOpen(false);
+      setFeedback({ text: 'Fuente vinculada al IPC global automático.', type: 'success' });
+      await query.refetch();
+      onVenturesChange?.();
+    } catch {
+      setFeedback({ text: 'Error al restablecer proyección automática.', type: 'error' });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleSaveProjectionGrid = async () => {
@@ -708,6 +767,7 @@ export const VenturesPanel: React.FC<VenturesPanelProps> = ({ transactions = [],
                         const info = collectionInfoById.get(item.id);
                         const latest = info?.latest ?? null;
                         const projected = info?.projected ?? item.baseMonthlyAmount;
+                        const nextProjected = info?.nextProjected ?? projected;
                         return (
                           <>
                             <td data-label="Último cobro real" className="py-3.5 px-4 text-right table-cell-num">
@@ -725,7 +785,14 @@ export const VenturesPanel: React.FC<VenturesPanelProps> = ({ transactions = [],
                               )}
                             </td>
                             <td data-label="Proyección mensual" className="py-3.5 px-4 text-right font-black text-emerald-600 dark:text-emerald-400 table-cell-num text-sm">
-                              {Money.fromAmount(projected).toFormattedString()}
+                              <div className="flex flex-col items-end">
+                                <span>{Money.fromAmount(projected).toFormattedString()}</span>
+                                {(ipcMonthlyRate ?? 0) > 0 && item.sourceType !== 'extraordinario' && nextProjected !== projected && (
+                                  <span className="text-[10px] font-semibold text-purple-600 dark:text-purple-400">
+                                    Próx. mes: {Money.fromAmount(nextProjected).toFormattedString()}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                           </>
                         );
@@ -1221,6 +1288,14 @@ export const VenturesPanel: React.FC<VenturesPanelProps> = ({ transactions = [],
 
             {/* FOOTER */}
             <div className="flex shrink-0 flex-col-reverse justify-end gap-2.5 border-t border-gray-200 bg-gray-50/50 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] dark:border-gray-800 dark:bg-gray-800/40 sm:flex-row sm:gap-3 sm:p-6">
+              <button
+                type="button"
+                onClick={handleUseGlobalIpcAutomatic}
+                disabled={submitting}
+                className="w-full sm:w-auto px-4 py-2.5 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold transition-all cursor-pointer text-center disabled:opacity-50"
+              >
+                Usar IPC global automático
+              </button>
               <button
                 type="button"
                 onClick={() => setIsProjectionGridOpen(false)}

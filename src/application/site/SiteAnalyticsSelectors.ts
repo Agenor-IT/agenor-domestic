@@ -65,6 +65,8 @@ export interface DomesticSiteDataset {
   cashSnapshot: MonthlyCashSnapshot | null;
   periodFilter: PeriodFilterState;
   usdExchangeRate?: number;
+  ipcMonthlyRate?: number;
+  ipcBaseYm?: string;
 }
 
 export interface LedgerRow {
@@ -104,6 +106,40 @@ function toLegacyMonthKey(ym: string): string {
   const idx = Number(m) - 1;
   if (idx < 0 || idx > 11) return ym;
   return `${SHORT_MON[idx]}-${y.slice(-2)}`;
+}
+
+export function legacyMonthKeyToYm(label: string): string | null {
+  if (/^\d{4}-\d{2}$/.test(label)) return label;
+  const match = /^([A-Za-z]{3})-(\d{2})$/.exec(label.trim());
+  if (!match) return null;
+  const monIdx = SHORT_MON.findIndex((m) => m.toLowerCase() === match[1].toLowerCase());
+  if (monIdx < 0) return null;
+  return `20${match[2]}-${String(monIdx + 1).padStart(2, '0')}`;
+}
+
+function diffMonths(fromYm: string, toYm: string): number {
+  const [fy, fm] = fromYm.split('-').map(Number);
+  const [ty, tm] = toYm.split('-').map(Number);
+  if (!Number.isFinite(fy) || !Number.isFinite(fm) || !Number.isFinite(ty) || !Number.isFinite(tm)) return 0;
+  return (ty - fy) * 12 + (tm - fm);
+}
+
+function getExplicitProjection(projections: Record<string, number> | undefined, ym: string): number | null {
+  if (!projections || Array.isArray(projections)) return null;
+  if (typeof projections[ym] === 'number') return projections[ym];
+  const legacy = toLegacyMonthKey(ym);
+  if (typeof projections[legacy] === 'number') return projections[legacy];
+  return null;
+}
+
+function computeVentureIpcFactor(v: DomVentureDTO, monthsAhead: number, ipcMonthlyRate: number): number {
+  if (monthsAhead <= 0 || ipcMonthlyRate <= 0 || v.sourceType === 'extraordinario') return 1;
+  const r = ipcMonthlyRate / 100;
+  if (v.sourceType === 'alquiler' || normalizeText(v.category || '').includes('alquiler')) {
+    const quads = Math.floor((monthsAhead - 1) / 4) + 1;
+    return Math.pow(1 + r, quads * 4);
+  }
+  return Math.pow(1 + r, monthsAhead);
 }
 
 export function getProjectionAmount(
@@ -212,10 +248,22 @@ export function resolveVentureLatestCollection(
   return latestAmount !== null ? { amount: latestAmount, date: latestDate } : null;
 }
 
-export function resolveVentureProjectedAmount(v: DomVentureDTO, ym: string, transactions: TransactionItem[]): number {
-  const latest = resolveVentureLatestCollection(v, transactions, ym);
-  const configured = getProjectionAmount(v.monthlyProjections, v.baseMonthlyAmount, ym);
-  return latest !== null ? Math.max(latest.amount, configured) : configured;
+export function resolveVentureProjectedAmount(
+  v: DomVentureDTO,
+  ym: string,
+  transactions: TransactionItem[],
+  opts?: { baseYm?: string; ipcMonthlyRate?: number }
+): number {
+  const explicit = getExplicitProjection(v.monthlyProjections, ym);
+  if (explicit !== null) return explicit;
+  const baseYm = opts?.baseYm;
+  const ipcRate = opts?.ipcMonthlyRate ?? 0;
+  const latest = resolveVentureLatestCollection(v, transactions, baseYm ?? ym);
+  const base = latest !== null ? Math.max(latest.amount, v.baseMonthlyAmount) : v.baseMonthlyAmount;
+  if (!baseYm || ipcRate <= 0) return base;
+  const monthsAhead = diffMonths(baseYm, ym);
+  if (monthsAhead <= 0) return base;
+  return Math.round(base * computeVentureIpcFactor(v, monthsAhead, ipcRate) * 100) / 100;
 }
 
 function matchesExpenseTx(e: DomExpenseDTO, tx: TransactionItem): boolean {
@@ -677,6 +725,8 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   const months = monthsOverride && monthsOverride.length > 0 ? monthsOverride : generateMonthSequence(startYm, 12);
   const resumen = selectResumenData(data);
   const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
+  const ipcBaseYm = data.ipcBaseYm || startYm;
+  const ipcMonthlyRate = data.ipcMonthlyRate ?? 0;
   const accountById = new Map(data.accounts.map((a) => [a.id, a]));
   const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -783,17 +833,19 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
         )
       : [];
 
-    const cobros = data.ventures
-      .filter((v) => v.status === 'activo')
-      .reduce((s, v) => {
-        if (isCurrentPartial) {
-          const alreadyCollected = data.transactions.some(
-            (tx) => tx.occurredOn?.slice(0, 7) === ym && matchesVentureTx(v, tx)
-          );
-          if (alreadyCollected) return s;
-        }
-        return s + resolveVentureProjectedAmount(v, ym, data.transactions);
-      }, 0);
+    const cobros = round2(
+      data.ventures
+        .filter((v) => v.status === 'activo')
+        .reduce((s, v) => {
+          if (isCurrentPartial) {
+            const alreadyCollected = data.transactions.some(
+              (tx) => tx.occurredOn?.slice(0, 7) === ym && matchesVentureTx(v, tx)
+            );
+            if (alreadyCollected) return s;
+          }
+          return s + resolveVentureProjectedAmount(v, ym, data.transactions, { baseYm: ipcBaseYm, ipcMonthlyRate });
+        }, 0)
+    );
 
     const pagosEfectivo = round2(
       data.expenses
@@ -942,13 +994,22 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
       const alreadyFirstMonth =
         months[0] === startYm &&
         data.transactions.some((tx) => tx.occurredOn?.slice(0, 7) === months[0] && matchesVentureTx(v, tx));
+      const isRent = v.sourceType === 'alquiler' || normalizeText(v.category || '').includes('alquiler');
+      const ipcSuffix =
+        ipcMonthlyRate > 0 && v.sourceType !== 'extraordinario'
+          ? isRent
+            ? ' · IPC cuatrimestral'
+            : ` · IPC ${ipcMonthlyRate}%/mes`
+          : '';
       return {
         id: `fc-v-${v.id}`,
         label: v.clientName,
-        sublabel: alreadyFirstMonth ? `Ya cobrado en ${startYm} · ${v.projectName}` : v.projectName,
+        sublabel: alreadyFirstMonth
+          ? `Ya cobrado en ${startYm} · ${v.projectName}${ipcSuffix}`
+          : `${v.projectName}${ipcSuffix}`,
         values: months.map((ym, idx) => {
           if (idx === 0 && ym === startYm && alreadyFirstMonth) return 0;
-          return resolveVentureProjectedAmount(v, ym, data.transactions);
+          return resolveVentureProjectedAmount(v, ym, data.transactions, { baseYm: ipcBaseYm, ipcMonthlyRate });
         }),
       };
     });
@@ -1155,6 +1216,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
     usdCols,
     cardDebtUsd: resumen.cardDebtUsd,
     usdRate: rate,
+    ipcMonthlyRate,
     planZDeferred: effectivePlanZDeferred,
     liquidAccountsArs: resumen.accountLiquidity.filter((a) => a.balanceUsd === 0),
     itemizedRows,
@@ -1243,9 +1305,11 @@ export function selectHistoricalCellItems(
 
 export function selectBudgetCellItems(
   data: DomesticSiteDataset,
-  opts: { kind: 'income' | 'expense' | 'net' | 'tax' | 'usd'; month: string; category?: string }
+  opts: { kind: 'income' | 'expense' | 'net' | 'tax' | 'usd'; month: string; category?: string; baseYm?: string }
 ): BreakdownLineItem[] {
   const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
+  const ipcBaseYm = opts.baseYm ?? data.ipcBaseYm;
+  const ipcMonthlyRate = data.ipcMonthlyRate ?? 0;
   if (opts.kind === 'usd') {
     return data.expenses
       .filter((e) => e.status === 'activo' && isUsdExpense(e))
@@ -1264,7 +1328,10 @@ export function selectBudgetCellItems(
   if (opts.kind === 'income' || opts.kind === 'net') {
     for (const v of data.ventures) {
       if (v.status !== 'activo') continue;
-      const amt = resolveVentureProjectedAmount(v, opts.month, data.transactions);
+      const amt = resolveVentureProjectedAmount(v, opts.month, data.transactions, {
+        baseYm: ipcBaseYm,
+        ipcMonthlyRate,
+      });
       const cat = v.category || v.projectName || 'Ingresos';
       if (opts.category && cat !== opts.category) continue;
       if (Math.abs(amt) < 0.005) continue;
@@ -1352,6 +1419,9 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
   const months = monthsOverride && monthsOverride.length > 0 ? monthsOverride : generateMonthSequence(startYm, 12);
   const accountById = new Map(data.accounts.map((a) => [a.id, a]));
   const rate = data.usdExchangeRate && data.usdExchangeRate > 0 ? data.usdExchangeRate : 1550;
+  const ipcBaseYm = data.ipcBaseYm || startYm;
+  const ipcMonthlyRate = data.ipcMonthlyRate ?? 0;
+  const round2 = (n: number): number => Math.round(n * 100) / 100;
   const { expenseCategoryMatcher, ventureCategoryMatcher } = buildCategoryMatchers(data);
 
   const actualByMonth = new Map<
@@ -1432,10 +1502,13 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
 
     for (const v of data.ventures) {
       if (v.status !== 'activo') continue;
-      const amt = resolveVentureProjectedAmount(v, ym, data.transactions);
+      const amt = resolveVentureProjectedAmount(v, ym, data.transactions, {
+        baseYm: ipcBaseYm,
+        ipcMonthlyRate,
+      });
       const cat = v.category || v.projectName || 'Ingresos';
-      income += amt;
-      incomeCats.set(cat, (incomeCats.get(cat) ?? 0) + amt);
+      income = round2(income + amt);
+      incomeCats.set(cat, round2((incomeCats.get(cat) ?? 0) + amt));
     }
 
     for (const e of data.expenses) {
@@ -1484,6 +1557,7 @@ export function selectMonthlyComparison(data: DomesticSiteDataset, startYm: stri
   return {
     months,
     rate,
+    ipcMonthlyRate,
     actualByMonth,
     budgetByMonth,
     incomeCategories: [...allIncomeCats].sort((a, b) => a.localeCompare(b, 'es')),

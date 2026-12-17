@@ -19,6 +19,7 @@ interface FlujoViewProps {
   periodFilter: PeriodFilterState;
   onApplyPeriod: (next: PeriodFilterState) => void;
   onOpenCardsPlanner: () => void;
+  onSaveIpcRate?: (rate: number) => Promise<void>;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   onDrilldown?: (req: SourceDrilldownRequest) => void;
@@ -31,6 +32,7 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   periodFilter,
   onApplyPeriod,
   onOpenCardsPlanner,
+  onSaveIpcRate,
   onRefresh,
   isRefreshing = false,
   onDrilldown,
@@ -40,6 +42,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [notesQuery, setNotesQuery] = useState('');
   const [viewMode, setViewMode] = useState<'real' | 'proyectado'>('real');
+  const [editingIpc, setEditingIpc] = useState(false);
+  const [ipcDraft, setIpcDraft] = useState(String(dataset.ipcMonthlyRate ?? 0));
+  const [savingIpc, setSavingIpc] = useState(false);
   const [openDetail, setOpenDetail] = useState<Record<FlowDetailKey, boolean>>({
     cobros: false,
     pagosEfectivo: false,
@@ -500,7 +505,9 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
   const notes = useMemo(() => {
     const list = [
       `Criterio financiero real: parte de tu liquidez actual (${formatArs(flow.arsCols[0]?.saldoInicial ?? 0)}) y en el mes en curso solo suma/resta cobros y pagos pendientes.`,
-      'Ingresos recurrentes (alquileres y clientes) arrastran automáticamente el último cobro real confirmado del histórico.',
+      flow.ipcMonthlyRate > 0
+        ? `Ingresos recurrentes arrastran el último cobro real e indexan por IPC (${flow.ipcMonthlyRate.toLocaleString('es-AR', { maximumFractionDigits: 2 })}%/mes en emprendimientos y cuatrimestral acumulado en alquileres).`
+        : 'Ingresos recurrentes (alquileres y clientes) arrastran automáticamente el último cobro real confirmado del histórico.',
       'Tarjetas y deudas bancarias impactan en la fecha real de pago/vencimiento (no al momento del devengamiento).',
       `Tarjetas y vencimientos cargados desde el planificador mensual (${dataset.cashSnapshot?.plans.length ?? 0} resúmenes).`,
     ];
@@ -518,6 +525,63 @@ export const FlujoView: React.FC<FlujoViewProps> = ({
           <h1 className="text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
             {viewMode === 'real' ? 'Flujo de caja real' : 'Flujo de caja proyectado'}
           </h1>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-[var(--muted)]">
+              IPC ingresos · {flow.ipcMonthlyRate.toLocaleString('es-AR', { maximumFractionDigits: 2 })}%/mes (
+              {((Math.pow(1 + flow.ipcMonthlyRate / 100, 12) - 1) * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 })}% anual)
+            </span>
+            {onSaveIpcRate && !editingIpc && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIpcDraft(String(flow.ipcMonthlyRate));
+                  setEditingIpc(true);
+                }}
+                className="text-[11px] font-medium text-[var(--muted)] underline hover:text-[var(--text)]"
+              >
+                Cambiar
+              </button>
+            )}
+          </div>
+          {onSaveIpcRate && editingIpc && (
+            <div className="mt-1.5 flex items-center gap-2">
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="50"
+                value={ipcDraft}
+                onChange={(e) => setIpcDraft(e.target.value)}
+                className="h-7 w-24 rounded-md border border-[var(--line)] bg-[var(--bg)] px-2 text-xs font-semibold text-[var(--text)]"
+              />
+              <span className="text-[11px] text-[var(--muted)]">%/mes</span>
+              <button
+                type="button"
+                disabled={savingIpc || Number(ipcDraft) < 0 || Number(ipcDraft) > 50 || !Number.isFinite(Number(ipcDraft))}
+                onClick={async () => {
+                  const parsed = Number(ipcDraft);
+                  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 50) return;
+                  setSavingIpc(true);
+                  try {
+                    await onSaveIpcRate(parsed);
+                    setEditingIpc(false);
+                  } finally {
+                    setSavingIpc(false);
+                  }
+                }}
+                className="rounded-md bg-[#283b55] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#314663]"
+              >
+                {savingIpc ? '…' : 'Guardar'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingIpc(false)}
+                className="text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--panel)] p-0.5">

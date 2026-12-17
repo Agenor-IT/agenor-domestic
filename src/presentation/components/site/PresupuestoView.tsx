@@ -18,6 +18,7 @@ interface PresupuestoViewProps {
   onApplyPeriod: (next: PeriodFilterState) => void;
   onOpenBudgetEditor: () => void;
   onSaveUsdRate?: (rate: number) => Promise<void>;
+  onSaveIpcRate?: (rate: number) => Promise<void>;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   onDrilldown?: (req: SourceDrilldownRequest) => void;
@@ -30,6 +31,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
   onApplyPeriod,
   onOpenBudgetEditor,
   onSaveUsdRate,
+  onSaveIpcRate,
   onRefresh,
   isRefreshing = false,
   onDrilldown,
@@ -39,6 +41,9 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
   const [editingRate, setEditingRate] = useState(false);
   const [rateDraft, setRateDraft] = useState(dataset.usdExchangeRate ?? 1550);
   const [savingRate, setSavingRate] = useState(false);
+  const [editingIpc, setEditingIpc] = useState(false);
+  const [ipcDraft, setIpcDraft] = useState(String(dataset.ipcMonthlyRate ?? 0));
+  const [savingIpc, setSavingIpc] = useState(false);
   const startYm = argentinaDate().slice(0, 7);
   const matrixMonths = useMemo(() => resolveMatrixMonths(periodFilter, startYm, 12), [periodFilter, startYm]);
   const comparison = useMemo(() => selectMonthlyComparison(dataset, startYm, matrixMonths), [dataset, startYm, matrixMonths]);
@@ -156,7 +161,63 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                 Cambiar
               </button>
             )}
+            <span className="text-[var(--muted)]">·</span>
+            <p className="text-xs font-medium uppercase tracking-wider text-[var(--navy)]">
+              IPC ingresos · {comparison.ipcMonthlyRate.toLocaleString('es-AR', { maximumFractionDigits: 2 })}%/mes (
+              {((Math.pow(1 + comparison.ipcMonthlyRate / 100, 12) - 1) * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 })}% anual)
+            </p>
+            {onSaveIpcRate && !editingIpc && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIpcDraft(String(comparison.ipcMonthlyRate));
+                  setEditingIpc(true);
+                }}
+                className="text-[11px] font-medium text-[var(--muted)] underline hover:text-[var(--text)]"
+              >
+                Cambiar
+              </button>
+            )}
           </div>
+          {onSaveIpcRate && editingIpc && (
+            <div className="mt-1.5 flex items-center gap-2">
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="50"
+                value={ipcDraft}
+                onChange={(e) => setIpcDraft(e.target.value)}
+                className="h-7 w-24 rounded-md border border-[var(--line)] bg-[var(--bg)] px-2 text-xs font-semibold text-[var(--text)]"
+              />
+              <span className="text-[11px] text-[var(--muted)]">%/mes</span>
+              <button
+                type="button"
+                disabled={savingIpc || Number(ipcDraft) < 0 || Number(ipcDraft) > 50 || !Number.isFinite(Number(ipcDraft))}
+                onClick={async () => {
+                  const parsed = Number(ipcDraft);
+                  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 50) return;
+                  setSavingIpc(true);
+                  try {
+                    await onSaveIpcRate(parsed);
+                    setEditingIpc(false);
+                  } finally {
+                    setSavingIpc(false);
+                  }
+                }}
+                className="rounded-md bg-[#283b55] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#314663]"
+              >
+                {savingIpc ? '…' : 'Guardar'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingIpc(false)}
+                className="text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
           {onSaveUsdRate && editingRate && (
             <div className="mt-1.5 flex items-center gap-2">
               <div className="w-32">
@@ -287,6 +348,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                             items: selectBudgetCellItems(dataset, {
                               kind: row.itemKind,
                               month: ym,
+                              baseYm: dataset.ipcBaseYm ?? startYm,
                             }),
                           })
                         }
@@ -351,6 +413,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                               items: selectBudgetCellItems(dataset, {
                                 kind: 'usd',
                                 month: ym,
+                                baseYm: dataset.ipcBaseYm ?? startYm,
                               }),
                             })
                           }
@@ -414,6 +477,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                               kind: 'income',
                               month: ym,
                               category: cat,
+                              baseYm: dataset.ipcBaseYm ?? startYm,
                             }),
                           })
                         }
@@ -490,6 +554,7 @@ export const PresupuestoView: React.FC<PresupuestoViewProps> = ({
                                 kind: 'expense',
                                 month: ym,
                                 category: cat,
+                                baseYm: dataset.ipcBaseYm ?? startYm,
                               }),
                             })
                           }
