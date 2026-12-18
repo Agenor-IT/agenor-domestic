@@ -10,8 +10,10 @@ interface ConfiguracionViewProps {
   cards: DomCardDTO[];
   usdExchangeRate: number;
   ipcMonthlyRate: number;
+  cardAvailableOverride?: number | null;
   onSaveUsdRate: (rate: number) => Promise<void>;
   onSaveIpcRate: (rate: number) => Promise<void>;
+  onSaveCardAvailableOverride: (amount: number | null) => Promise<void>;
   onNavigate: (tab: string) => void;
 }
 
@@ -20,8 +22,10 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   cards,
   usdExchangeRate,
   ipcMonthlyRate,
+  cardAvailableOverride,
   onSaveUsdRate,
   onSaveIpcRate,
+  onSaveCardAvailableOverride,
   onNavigate,
 }) => {
   const [ipcDraft, setIpcDraft] = useState(String(ipcMonthlyRate));
@@ -32,6 +36,10 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   const [savingRate, setSavingRate] = useState(false);
   const [rateMsg, setRateMsg] = useState<string | null>(null);
 
+  const [cardAvailDraft, setCardAvailDraft] = useState<number>(cardAvailableOverride ?? 0);
+  const [savingCardAvail, setSavingCardAvail] = useState(false);
+  const [cardAvailMsg, setCardAvailMsg] = useState<string | null>(null);
+
   useEffect(() => {
     setIpcDraft(String(ipcMonthlyRate));
   }, [ipcMonthlyRate]);
@@ -39,6 +47,10 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   useEffect(() => {
     setRateDraft(usdExchangeRate);
   }, [usdExchangeRate]);
+
+  useEffect(() => {
+    setCardAvailDraft(cardAvailableOverride ?? 0);
+  }, [cardAvailableOverride]);
 
   const parsedIpc = Number(ipcDraft);
   const annualPreview =
@@ -73,6 +85,24 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
       setRateMsg(err instanceof Error ? err.message : 'No se pudo guardar la cotización.');
     } finally {
       setSavingRate(false);
+    }
+  };
+
+  const handleSaveCardAvail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCardAvail(true);
+    setCardAvailMsg(null);
+    try {
+      await onSaveCardAvailableOverride(cardAvailDraft > 0 ? cardAvailDraft : null);
+      setCardAvailMsg(
+        cardAvailDraft > 0
+          ? 'Disponible real guardado (override visual sin alterar contabilidad).'
+          : 'Se restauró el cálculo teórico automático.'
+      );
+    } catch (err) {
+      setCardAvailMsg(err instanceof Error ? err.message : 'No se pudo guardar el disponible.');
+    } finally {
+      setSavingCardAvail(false);
     }
   };
 
@@ -220,6 +250,44 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
             </button>
           </form>
           {rateMsg && <p className="text-xs font-medium text-[var(--green)]">{rateMsg}</p>}
+        </div>
+
+        <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-5 space-y-4 lg:col-span-2">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+              <CreditCard className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-[var(--text)]">
+                Disponible real Tarjeta Naranja X (ARS)
+              </h2>
+              <p className="text-xs text-[var(--muted)]">
+                Override visual para el KPI &ldquo;Disponible Tarjeta&rdquo; del Resumen sin alterar asientos ni partida doble. Si lo dejás en 0, vuelve al cálculo teórico automático.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveCardAvail} className="flex flex-wrap items-end gap-3">
+            <div className="w-52">
+              <label className="mb-1 block text-xs font-medium text-[var(--muted)]">
+                Disponible informado ($ ARS)
+              </label>
+              <FormattedNumberInput
+                value={cardAvailDraft}
+                onChange={setCardAvailDraft}
+                className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-sm font-semibold text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingCardAvail || cardAvailDraft < 0}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {savingCardAvail ? 'Guardando…' : 'Guardar disponible'}
+            </button>
+          </form>
+          {cardAvailMsg && <p className="text-xs font-medium text-[var(--green)]">{cardAvailMsg}</p>}
         </div>
       </section>
 

@@ -70,7 +70,6 @@ export const App: React.FC = () => {
     createDefaultPeriodFilter(undefined, 'todos')
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
-  const [budgetEditorSection, setBudgetEditorSection] = useState<'egresos' | 'ingresos'>('egresos');
   const [drilldownReq, setDrilldownReq] = useState<SourceDrilldownRequest | null>(null);
   const [diarioPresetFilter, setDiarioPresetFilter] = useState<{
     book: DiarioBookId;
@@ -88,13 +87,9 @@ export const App: React.FC = () => {
     } else if (tab === 'planificador' || tab === 'tarjetas' || tab === 'atrasos' || tab === 'vencimientos') {
       nextTab = 'planificador';
     } else if (tab === 'presupuesto-ingresos' || tab === 'fuentes_ingresos') {
-      setBudgetEditorSection('ingresos');
-      nextTab = 'presupuesto-editor';
-    } else if (tab === 'presupuesto-egresos' || tab === 'egresos') {
-      setBudgetEditorSection('egresos');
-      nextTab = 'presupuesto-editor';
-    } else if (tab === 'presupuesto-editor') {
-      nextTab = 'presupuesto-editor';
+      nextTab = 'presupuesto-ingresos';
+    } else if (tab === 'presupuesto-egresos' || tab === 'egresos' || tab === 'presupuesto-editor') {
+      nextTab = 'presupuesto-egresos';
     } else if (
       tab === 'bienes-deudas' ||
       tab === 'patrimonio' ||
@@ -271,6 +266,24 @@ export const App: React.FC = () => {
   const ipcMonthlyRate = ipcRateQuery.data ?? 0;
   const ipcBaseYm = argentinaDate().slice(0, 7);
 
+  const cardAvailableOverrideQuery = useQuery({
+    queryKey: ['domestic', 'card-available-override', personaPadreId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('dom_parameters')
+        .select('param_value')
+        .eq('persona_padre_id', personaPadreId)
+        .eq('param_key', 'card_available_override')
+        .maybeSingle();
+      if (error || !data?.param_value) return null;
+      const raw = typeof data.param_value === 'number'
+        ? data.param_value
+        : Number((data.param_value as { amount?: number })?.amount ?? 0);
+      return Number.isFinite(raw) && raw > 0 ? raw : null;
+    },
+  });
+  const cardAvailableOverride = cardAvailableOverrideQuery.data ?? null;
+
   const receiptsQuery = useQuery({
     queryKey: ['domestic', 'expense-receipts', personaPadreId],
     queryFn: () => receiptRepo.list(personaPadreId).then((res) => res.items),
@@ -328,6 +341,7 @@ export const App: React.FC = () => {
     usdExchangeRate,
     ipcMonthlyRate,
     ipcBaseYm,
+    cardAvailableOverride,
   }), [
     dbAccounts,
     transactions,
@@ -343,6 +357,7 @@ export const App: React.FC = () => {
     usdExchangeRate,
     ipcMonthlyRate,
     ipcBaseYm,
+    cardAvailableOverride,
   ]);
 
   const agendaCompletedSet = useMemo(
@@ -777,6 +792,34 @@ export const App: React.FC = () => {
     void queryClient.invalidateQueries({ queryKey: ['domestic', 'ipc-rate', personaPadreId] });
   };
 
+  const saveCardAvailableOverride = async (amount: number | null) => {
+    const clean = amount !== null && Number.isFinite(amount) && amount > 0 ? amount : 0;
+    const { data: existing } = await supabase
+      .from('dom_parameters')
+      .select('id')
+      .eq('persona_padre_id', personaPadreId)
+      .eq('param_key', 'card_available_override')
+      .maybeSingle();
+    if (existing?.id) {
+      const { error } = await supabase
+        .from('dom_parameters')
+        .update({ param_value: { amount: clean }, updated_at: new Date().toISOString() })
+        .eq('id', existing.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await supabase
+        .from('dom_parameters')
+        .insert({
+          persona_padre_id: personaPadreId,
+          param_key: 'card_available_override',
+          param_value: { amount: clean },
+          description: 'Disponible real informado por Tarjeta Naranja X (ARS, override visual sin afectar contabilidad)',
+        });
+      if (error) throw new Error(error.message);
+    }
+    void queryClient.invalidateQueries({ queryKey: ['domestic', 'card-available-override', personaPadreId] });
+  };
+
   const toggleAgendaItemComplete = async (id: string) => {
     const next = new Set(agendaCompletedSet);
     if (next.has(id)) next.delete(id);
@@ -1108,8 +1151,10 @@ export const App: React.FC = () => {
               cards={cardsQuery.data ?? []}
               usdExchangeRate={usdExchangeRate}
               ipcMonthlyRate={ipcMonthlyRate}
+              cardAvailableOverride={cardAvailableOverride}
               onSaveUsdRate={saveUsdExchangeRate}
               onSaveIpcRate={saveIpcMonthlyRate}
+              onSaveCardAvailableOverride={saveCardAvailableOverride}
               onNavigate={handleTabChange}
             />
           )}
@@ -1269,56 +1314,23 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {currentTab === 'presupuesto-editor' && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleTabChange('presupuesto')}
-                  className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]"
-                >
-                  ← Volver a Presupuesto
-                </button>
-                <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--panel)] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setBudgetEditorSection('egresos')}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                      budgetEditorSection === 'egresos'
-                        ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
-                        : 'text-[var(--muted)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    Estructura de Egresos
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBudgetEditorSection('ingresos')}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                      budgetEditorSection === 'ingresos'
-                        ? 'border border-[#3b507a] bg-[#26334e] text-[#a2baff]'
-                        : 'text-[var(--muted)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    Estructura de Ingresos
-                  </button>
-                </div>
-              </div>
-              {budgetEditorSection === 'egresos' ? (
-                <ExpensesPanel
-                  onExpensesChange={invalidateAllDomesticQueries}
-                  onQuickPayExpense={handleQuickPayExpense}
-                />
-              ) : (
-                <VenturesPanel
-                  key={personaPadreId}
-                  transactions={transactions}
-                  ipcMonthlyRate={ipcMonthlyRate}
-                  onSaveIpcRate={saveIpcMonthlyRate}
-                  onVenturesChange={invalidateAllDomesticQueries}
-                />
-              )}
-            </div>
+          {currentTab === 'presupuesto-egresos' && (
+            <ExpensesPanel
+              onExpensesChange={invalidateAllDomesticQueries}
+              onQuickPayExpense={handleQuickPayExpense}
+              onBack={() => handleTabChange('presupuesto')}
+            />
+          )}
+
+          {currentTab === 'presupuesto-ingresos' && (
+            <VenturesPanel
+              key={personaPadreId}
+              transactions={transactions}
+              ipcMonthlyRate={ipcMonthlyRate}
+              onSaveIpcRate={saveIpcMonthlyRate}
+              onVenturesChange={invalidateAllDomesticQueries}
+              onBack={() => handleTabChange('presupuesto')}
+            />
           )}
           </Suspense>
         </main>

@@ -22,6 +22,8 @@ import {
   PlusCircle,
   Camera,
   Settings,
+  Briefcase,
+  Receipt,
   LucideIcon,
 } from 'lucide-react';
 import { DIARIO_BOOKS } from '../../application/site/SiteAnalyticsSelectors';
@@ -54,6 +56,8 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'flujo', label: 'Flujo de caja', icon: TrendingUp },
   { id: 'historico', label: 'Histórico', icon: History },
   { id: 'presupuesto', label: 'Presupuesto', icon: Calculator },
+  { id: 'presupuesto-ingresos', label: 'Estructura de Ingresos', icon: Briefcase },
+  { id: 'presupuesto-egresos', label: 'Estructura de Egresos', icon: Receipt },
   { id: 'presupuesto-vs-historico', label: 'Presupuesto vs. Histórico', icon: GitCompareArrows },
   { id: 'bienes', label: 'Bienes', icon: Building2 },
   { id: 'deudas', label: 'Deudas', icon: Landmark },

@@ -24,7 +24,8 @@ import {
   Power,
   PowerOff,
   MoreHorizontal,
-  ChevronRight
+  ChevronRight,
+  ArrowLeft
 } from 'lucide-react';
 import { domesticVentureRepository as repository, useDomesticVentures } from '../hooks/useDomesticVentures';
 import { DomVentureDTO, DomVenture, IncomeSourceType, IncomeNatureType } from '../../domain/ventures/DomVenture';
@@ -62,12 +63,14 @@ interface VenturesPanelProps {
   ipcMonthlyRate?: number;
   onSaveIpcRate?: (rate: number) => Promise<void>;
   onVenturesChange?: () => void;
+  onBack?: () => void;
 }
 
 export const VenturesPanel: React.FC<VenturesPanelProps> = ({
   transactions = [],
   ipcMonthlyRate,
   onVenturesChange,
+  onBack,
 }) => {
   const { personaPadreId } = useDomesticAccess();
   const query = useDomesticVentures(personaPadreId);
@@ -501,14 +504,27 @@ export const VenturesPanel: React.FC<VenturesPanelProps> = ({
         iconBgColor="bg-[#0088FF]"
         actionContainerClassName="flex justify-end"
         action={
-          <button
-            type="button"
-            onClick={handleOpenNewModal}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0088FF] px-4 py-2 text-xs font-bold text-white shadow-md transition-colors hover:bg-[#0077EE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0088FF]"
-          >
-            <Plus className="h-4 w-4" />
-            Fuente
-          </button>
+          <>
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                title="Volver a Presupuesto"
+                aria-label="Volver a Presupuesto"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-gray-200 text-gray-700 transition-colors hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0088FF] dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleOpenNewModal}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0088FF] px-4 py-2 text-xs font-bold text-white shadow-md transition-colors hover:bg-[#0077EE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0088FF]"
+            >
+              <Plus className="h-4 w-4" />
+              Fuente
+            </button>
+          </>
         }
       />
       {/* FEEDBACK BANNER */}

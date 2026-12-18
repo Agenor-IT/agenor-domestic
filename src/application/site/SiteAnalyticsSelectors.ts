@@ -67,6 +67,7 @@ export interface DomesticSiteDataset {
   usdExchangeRate?: number;
   ipcMonthlyRate?: number;
   ipcBaseYm?: string;
+  cardAvailableOverride?: number | null;
 }
 
 export interface LedgerRow {
@@ -538,6 +539,16 @@ export function selectResumenData(data: DomesticSiteDataset) {
 
   const ingresosPeriodo = incomeTxs.reduce((s, t) => s + t.amount, 0);
   const gastosPeriodo = expenseTxs.reduce((s, t) => s + t.amount, 0);
+  const isCashOrBankMethod = (pm?: string): boolean => {
+    const low = (pm || '').toLowerCase();
+    return low.includes('caja') || low.includes('efectivo') || low.includes('banco') || low.includes('naranja') || low.includes('transfer') || low.includes('débit') || low.includes('debit') || low.includes('mercado');
+  };
+  const cobradoPeriodo = periodTxs
+    .filter((tx) => tx.direction === 'income' && isCashOrBankMethod(tx.paymentMethod) && !tx.paymentMethod?.toLowerCase().includes('tarjeta'))
+    .reduce((s, t) => s + t.amount, 0);
+  const pagadoPeriodo = periodTxs
+    .filter((tx) => tx.direction === 'expense' && isCashOrBankMethod(tx.paymentMethod) && !tx.paymentMethod?.toLowerCase().includes('tarjeta'))
+    .reduce((s, t) => s + t.amount, 0);
   const resultadoPeriodo = ingresosPeriodo - gastosPeriodo;
 
   // Upcoming 12m card + debt installments
@@ -568,10 +579,14 @@ export function selectResumenData(data: DomesticSiteDataset) {
       : (data.cashSnapshot?.cards ?? [])
           .filter((c) => c.active !== false)
           .reduce((s, c) => s + (c.creditLimit ?? 0), 0);
-  const cardAvailableCredit =
+  const theoreticalCardAvailable =
     cardCreditLimit > 0
       ? Math.max(0, cardCreditLimit - (cardDebt + cardFutureUnaccrued + cardDebtUsd * rate))
       : 0;
+  const cardAvailableCredit =
+    typeof data.cardAvailableOverride === 'number' && data.cardAvailableOverride > 0
+      ? data.cardAvailableOverride
+      : theoreticalCardAvailable;
   const cuotasProximas = Math.max(cardUpcoming, cardDebt) + billsUpcoming + totalDebtBalance;
 
   // Monthly evolution (last 3 / up to 6 months with activity, ARS only)
@@ -698,7 +713,9 @@ export function selectResumenData(data: DomesticSiteDataset) {
     disponibleUsdArs,
     resultadoPeriodo,
     ingresosPeriodo,
+    cobradoPeriodo,
     gastosPeriodo,
+    pagadoPeriodo,
     cuotasProximas,
     cardFutureUnaccrued,
     cardDebtUsd,

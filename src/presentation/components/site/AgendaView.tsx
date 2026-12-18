@@ -125,6 +125,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         debts: dataset.debts,
         cards: dataset.cards ?? [],
         cardPlans: dataset.cashSnapshot?.plans ?? [],
+        transactions: dataset.transactions ?? [],
         ipcMonthlyRate: dataset.ipcMonthlyRate ?? 0,
         customReminders,
         completedIds,

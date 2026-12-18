@@ -27,6 +27,7 @@ import {
   ArrowDown,
   ChevronLeft,
   ChevronRight,
+  ArrowLeft,
   MoreHorizontal
 } from 'lucide-react';
 import {
@@ -61,9 +62,10 @@ const EXPENSE_CATEGORIES = [
 interface ExpensesPanelProps {
   onExpensesChange?: () => void;
   onQuickPayExpense?: (expense: DomExpenseDTO) => void;
+  onBack?: () => void;
 }
 
-export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, onQuickPayExpense }) => {
+export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, onQuickPayExpense, onBack }) => {
   const { personaPadreId } = useDomesticAccess();
   const [paginatedData, setPaginatedData] = useState<PaginatedExpensesResult | null>(null);
   const [allExpenses, setAllExpenses] = useState<DomExpenseDTO[]>([]);
@@ -644,6 +646,17 @@ export const ExpensesPanel: React.FC<ExpensesPanelProps> = ({ onExpensesChange, 
         actionContainerClassName="flex justify-end"
         action={
           <>
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                title="Volver a Presupuesto"
+                aria-label="Volver a Presupuesto"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-gray-200 text-gray-700 transition-colors hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
             <button type="button" onClick={handleOpenNewModal} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 px-3 py-2 text-xs font-bold text-gray-700 transition-colors hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 sm:px-4">
               <Plus className="h-4 w-4" /> Gasto
             </button>

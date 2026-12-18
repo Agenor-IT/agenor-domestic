@@ -237,9 +237,9 @@ export const SiteDetailsAccordion: React.FC<SiteDetailsAccordionProps> = ({
     id={id}
     open={isOpen !== undefined ? isOpen : defaultOpen}
     onToggle={onToggle ? (e) => onToggle(e.currentTarget.open) : undefined}
-    className="group rounded-[12px] border border-[var(--line)] bg-[var(--panel)]"
+    className="group overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--panel)]"
   >
-    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-[var(--text)] hover:bg-[var(--panel-hover,#20252f)]">
+    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-[11px] group-open:rounded-b-none px-4 py-3 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--panel-hover,#20252f)]">
       <div className="flex flex-wrap items-center gap-2">
         <span>{title}</span>
         {typeof count === 'number' && (

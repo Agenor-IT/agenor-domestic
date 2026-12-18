@@ -348,11 +348,13 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           onClick={() => onNavigate('diario/ingresos')}
           className="site-card min-w-0 p-2.5 sm:p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
-          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Cobrado a la fecha</p>
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Ingresos</p>
           <p className="mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight text-[var(--green)] tabular-nums truncate">
             {formatArs(resumen.ingresosPeriodo)}
           </p>
-          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] truncate">Ingresos del período</p>
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] tabular-nums truncate">
+            Cobrado {formatArs(resumen.cobradoPeriodo)}
+          </p>
         </button>
 
         <button
@@ -360,11 +362,13 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           onClick={() => onNavigate('diario/egresos')}
           className="site-card min-w-0 p-2.5 sm:p-4 text-left transition-colors hover:border-[var(--navy)]"
         >
-          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Pagado a la fecha</p>
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Egresos</p>
           <p className="mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight text-[var(--red)] tabular-nums truncate">
             {formatArs(resumen.gastosPeriodo)}
           </p>
-          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] truncate">Egresos del período</p>
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] tabular-nums truncate">
+            Pagado {formatArs(resumen.pagadoPeriodo)}
+          </p>
         </button>
 
         <button
@@ -380,7 +384,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
         </button>
 
         <div className="site-card min-w-0 p-2.5 sm:p-4">
-          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Resultado período</p>
+          <p className="text-[11px] sm:text-xs font-medium text-[var(--muted)] truncate">Ahorro del período</p>
           <p
             className={`mt-1 sm:mt-1.5 text-base sm:text-2xl font-semibold tracking-tight tabular-nums truncate ${
               resumen.resultadoPeriodo >= 0 ? 'text-[var(--green)]' : 'text-[var(--red)]'
@@ -388,7 +392,7 @@ export const ResumenView: React.FC<ResumenViewProps> = ({
           >
             {formatArs(resumen.resultadoPeriodo)}
           </p>
-          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] truncate">Cobrado − pagado</p>
+          <p className="mt-0.5 sm:mt-1 text-[10px] sm:text-xs text-[var(--muted)] truncate">Ingresos − egresos</p>
         </div>
       </section>
 
