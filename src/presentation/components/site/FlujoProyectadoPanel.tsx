@@ -22,6 +22,20 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
   onNavigateTab,
 }) => {
   const [financingOpen, setFinancingOpen] = useState<boolean>(false);
+  const [registeredDebtsOpen, setRegisteredDebtsOpen] = useState<boolean>(false);
+
+  const registeredCreditors = useMemo(
+    () => [...new Set(flow.bankDebtRows.map((r) => r.creditor).filter(Boolean))],
+    [flow.bankDebtRows]
+  );
+  const projectedCreditors = useMemo(
+    () => [...new Set(flow.projectedDebtRows.map((r) => r.label).filter(Boolean))],
+    [flow.projectedDebtRows]
+  );
+  const allDebtCreditors = useMemo(
+    () => [...new Set([...registeredCreditors, ...projectedCreditors])],
+    [registeredCreditors, projectedCreditors]
+  );
 
   const simulation = useMemo(() => {
     let running = flow.arsCols[0]?.saldoInicial ?? 0;
@@ -136,7 +150,10 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         : []),
       {
         key: 'deudasBancarias',
-        label: 'Deudas bancarias registradas (Supervielle / Procrear)',
+        label:
+          registeredCreditors.length > 0
+            ? `Deudas bancarias registradas (${registeredCreditors.join(' / ')})`
+            : 'Deudas bancarias registradas',
         book: 'deudas' as DiarioBookId,
         sourceTab: 'deudas',
         sourceTabLabel: 'Ir a Deudas',
@@ -145,11 +162,19 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
         negative: true,
         highlight: false,
         dynamicSign: false,
-        onClick: undefined as (() => void) | undefined,
+        onClick: () => {
+          setRegisteredDebtsOpen(true);
+          requestAnimationFrame(() => {
+            document.getElementById('flujo-detalle-registradas')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          });
+        },
       },
       {
         key: 'simFinancing',
-        label: 'Financiaciones a negociar (BNA / Hipotecario / SGR)',
+        label:
+          projectedCreditors.length > 0
+            ? `Financiaciones a negociar (${projectedCreditors.join(' / ')})`
+            : 'Financiaciones a negociar',
         book: 'deudas' as DiarioBookId,
         sourceTab: 'deudas',
         sourceTabLabel: 'Ir a Deudas',
@@ -210,7 +235,22 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       },
     ];
     return !q ? list : list.filter((r) => r.label.toLowerCase().includes(q));
-  }, [simulation.cols, flow.usdRate, q]);
+  }, [simulation.cols, flow.usdRate, registeredCreditors, projectedCreditors, q]);
+
+  const registeredDebtDetailRows = useMemo(
+    () =>
+      flow.bankDebtRows.map((r) => ({
+        id: r.id,
+        label: r.concept ? `${r.creditor} · ${r.concept}` : r.creditor,
+        values: r.values,
+      })),
+    [flow.bankDebtRows]
+  );
+
+  const filteredRegisteredDebtRows = useMemo(
+    () => (!q ? registeredDebtDetailRows : registeredDebtDetailRows.filter((r) => r.label.toLowerCase().includes(q))),
+    [registeredDebtDetailRows, q]
+  );
 
   const financingDetailRows = useMemo(
     () =>
@@ -337,7 +377,9 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
           <p className="mt-1.5 text-2xl font-semibold tabular-nums text-[var(--warn,#f1c27b)]">
             {formatArs(simulation.avgDebtsNext6)}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted)]">Supervielle + BNA + Hipotecario + SGR</p>
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            {allDebtCreditors.length > 0 ? allDebtCreditors.join(' + ') : 'Deudas confirmadas y proyectadas'}
+          </p>
         </div>
 
         <div className="site-card p-4">
@@ -467,6 +509,98 @@ export const FlujoProyectadoPanel: React.FC<FlujoProyectadoPanelProps> = ({
       </section>
 
       {/* Acordeón detalle de financiaciones */}
+      <SiteDetailsAccordion
+        id="flujo-detalle-registradas"
+        title="Detalle de deudas registradas"
+        count={filteredRegisteredDebtRows.length}
+        isOpen={registeredDebtsOpen}
+        onToggle={setRegisteredDebtsOpen}
+      >
+        <div className="site-table-wrap">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-[var(--line)] bg-[var(--table-head,#202633)] text-xs font-medium text-[var(--muted)]">
+                <th className="sticky left-0 z-10 bg-[var(--table-head,#202633)] px-3.5 py-2.5 text-left whitespace-nowrap">
+                  Acreedor / Préstamo
+                </th>
+                {flow.months.map((ym, idx) => (
+                  <th key={ym} className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                    {idx === 0 && ym === startYm ? `${formatMonthLabel(ym, 'short')} (rest.)` : formatMonthLabel(ym, 'short')}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRegisteredDebtRows.map((item) => (
+                <tr key={item.id} className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--panel-hover,#20252f)]">
+                  <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2 whitespace-nowrap font-medium text-[var(--text)]">
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab?.('deudas')}
+                      title="Ir a Deudas"
+                      className="text-left font-medium text-[var(--navy)] hover:underline cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  </td>
+                  {item.values.map((v, i) => {
+                    const ym = flow.months[i];
+                    return (
+                      <td
+                        key={ym}
+                        className={`px-3.5 py-2 text-right tabular-nums whitespace-nowrap ${
+                          Math.abs(v) < 0.005 ? 'text-[var(--muted)]' : 'text-[var(--red)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDrilldown?.({
+                              title: `${item.label} · ${formatMonthLabel(ym, 'long')}`,
+                              book: 'deudas',
+                              month: ym,
+                              sourceTab: 'deudas',
+                              sourceTabLabel: 'Ir a Deudas',
+                              sourceKindLabel: 'Deuda registrada',
+                              currency: 'ARS',
+                              items:
+                                Math.abs(v) >= 0.005
+                                  ? [
+                                      {
+                                        id: `${item.id}-${ym}`,
+                                        concept: item.label,
+                                        detail: 'Cuota registrada en Deudas',
+                                        amount: v,
+                                        currency: 'ARS',
+                                      },
+                                    ]
+                                  : [],
+                            })
+                          }
+                          className="w-full text-right hover:underline hover:opacity-85 cursor-pointer"
+                        >
+                          {formatArs(v)}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+              <tr className="border-t border-[var(--line)] bg-[#1b2437]/40 font-semibold">
+                <td className="sticky left-0 z-10 bg-[var(--panel)] px-3.5 py-2.5 whitespace-nowrap text-[var(--text)]">
+                  Total deudas registradas
+                </td>
+                {simulation.cols.map((c) => (
+                  <td key={c.ym} className="px-3.5 py-2.5 text-right tabular-nums whitespace-nowrap text-[var(--red)]">
+                    {formatArs(-c.deudasBancarias)}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </SiteDetailsAccordion>
+
       <SiteDetailsAccordion
         id="flujo-detalle-financiaciones"
         title="Detalle de financiaciones proyectadas"
