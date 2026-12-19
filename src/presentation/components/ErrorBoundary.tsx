@@ -1,5 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { reportAgenorRuntimeError } from '../../infrastructure/agenorErrorReporter';
 
 interface Props {
   children: ReactNode;
@@ -22,6 +23,10 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Uncaught error in React tree:', error, errorInfo);
+    void reportAgenorRuntimeError(error, {
+      componentName: 'ErrorBoundary',
+      severity: 'BLOCKED',
+    });
   }
 
   public render() {

@@ -6,6 +6,7 @@ import { ReceiptDraft, receiptTransactionFields } from './domain/receipts/Receip
 import { confirmDomesticAction, DomesticConfirmation } from './presentation/components/DomesticConfirmation';
 import { SupabaseDomMonthlyCashRepository } from './infrastructure/SupabaseDomMonthlyCashRepository';
 import { supabase } from './infrastructure/supabaseClient';
+import { initAgenorErrorReporter } from './infrastructure/agenorErrorReporter';
 import type { AdjustmentData } from './presentation/components/AdjustmentModal';
 import type { TransactionSubmitData } from './presentation/components/TransactionModal';
 import type { TransactionItem } from './presentation/components/TransactionsPanel';
@@ -63,6 +64,25 @@ import { argentinaDate } from './domain/shared/argentinaDate';
 
 export const App: React.FC = () => {
   const { email, personaPadreId, signOut } = useDomesticAccess();
+  const [domAccessToken, setDomAccessToken] = useState<string | null>(null);
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data }) => setDomAccessToken(data.session?.access_token ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_ev, s) => setDomAccessToken(s?.access_token ?? null));
+    return () => { sub.subscription.unsubscribe(); };
+  }, []);
+  useEffect(() => {
+    initAgenorErrorReporter({
+      product: 'domestic',
+      supabaseUrl: (import.meta.env.VITE_SUPABASE_URL as string) || 'https://bjzvdgrtcveydpakgdkt.supabase.co',
+      supabaseAnonKey: (import.meta.env.VITE_SUPABASE_ANON_KEY as string) || '',
+      getContext: () => ({
+        tenantId: personaPadreId ?? 1,
+        userId: email ?? null,
+        userEmail: email ?? null,
+        accessToken: domAccessToken,
+      }),
+    });
+  }, [domAccessToken, email, personaPadreId]);
   const { darkMode, toggleDarkMode } = useDarkMode();
   const [currentTab, setCurrentTab] = useState<string>('resumen');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilterState>(() => createDefaultPeriodFilter());
