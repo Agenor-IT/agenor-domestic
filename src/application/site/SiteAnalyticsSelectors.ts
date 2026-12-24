@@ -767,6 +767,25 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
   const planZCuota2 = round2(effectivePlanZDeferred / 2);
   const planZCuota3 = round2(effectivePlanZDeferred - planZCuota2);
 
+  // Percepciones fiscales (IIBB, IVA, RG 5617) del ciclo actual: se descuentan SOLO
+  // en el flujo proyectado porque el resumen USD se cancela directamente en dólares.
+  const perceptionCycleTxs = data.transactions.filter((tx) => {
+    if (tx.direction !== 'expense') return false;
+    if (tx.operationType === 'pago' || tx.operationType === 'pago_tarjeta') return false;
+    if ((tx.occurredOn ?? '') < cycleStart) return false;
+    if (!(tx.paymentMethod ?? '').toLowerCase().includes('tarjeta')) return false;
+    const desc = tx.description ?? '';
+    if (!/percepci[oó]n|percep\b/i.test(desc)) return false;
+    const acc = tx.classificationAccountId ? accountById.get(tx.classificationAccountId) : undefined;
+    if (acc && isUsdAccount(acc)) return false;
+    return true;
+  });
+  const perceptionCycleTotal = round2(perceptionCycleTxs.reduce((s, tx) => s + tx.amount, 0));
+  const effectivePerceptionDeduction =
+    months[0] === startYm && resumen.cardDebt > 0 && resumen.cardDebtUsd > 0
+      ? Math.min(Math.max(0, round2(resumen.cardDebt - effectivePlanZDeferred)), perceptionCycleTotal)
+      : 0;
+
   const usdActivityByMonth = new Map<string, { compraArs: number; compraUsd: number; egresoUsd: number }>();
   for (const entry of data.journalEntries) {
     const ym = entry.entryDate?.slice(0, 7);
@@ -906,7 +925,7 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
         : isCurrentPartial
         ? 0
         : idx === 1 && months[0] === startYm && resumen.cardDebt > 0
-        ? round2(Math.max(0, resumen.cardDebt - effectivePlanZDeferred))
+        ? round2(Math.max(0, resumen.cardDebt - effectivePlanZDeferred - effectivePerceptionDeduction))
         : round2(cardDebtDue + cardRecurringOpexForMonth(ym, idx) + planZExtraForMonth);
 
     const deudasBancarias = bankDebtDue;
@@ -1152,6 +1171,31 @@ export function selectFlowProjection(data: DomesticSiteDataset, startYm: string,
         }),
       });
     }
+  }
+  if (effectivePerceptionDeduction > 0 && cardModeByIdx[1]?.mode === 'current_card_debt') {
+    const perceptionSubItems: BreakdownLineItem[] = [...perceptionCycleTxs]
+      .sort((a, b) => (b.occurredOn || '').localeCompare(a.occurredOn || ''))
+      .map((tx) => ({
+        id: `fc-tc-percep-tx-${tx.id}`,
+        concept: tx.description,
+        detail: tx.counterparty || tx.paymentMethod || 'Tarjeta de Crédito',
+        date: tx.occurredOn,
+        amount: -tx.amount,
+        currency: 'ARS',
+        transactionId: tx.id,
+      }));
+    cuotasTarjetaDetail.push({
+      id: 'fc-tc-percepciones-usd',
+      label: 'Percepciones USD descontadas (se paga en dólares)',
+      sublabel: `${perceptionCycleTxs.length} percepciones del ciclo · excluidas solo en proyección`,
+      values: months.map((_, idx) => (idx === 1 ? effectivePerceptionDeduction : 0)),
+      ...(perceptionSubItems.length > 0
+        ? {
+            subItems: perceptionSubItems,
+            subItemsTitle: 'Percepciones del ciclo excluidas del pago en ARS',
+          }
+        : {}),
+    });
   }
   for (const d of data.debts) {
     if (isProjectedDebt(d) || d.balance <= 0 || !d.terms || !isCardDebt(d)) continue;

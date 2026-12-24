@@ -333,6 +333,67 @@ describe('SiteAnalyticsSelectors', () => {
     expect(flow.usdCols[1].egresosUsd).toBe(50);
   });
 
+  it('deducts current-cycle perceptions from projected January ARS card payment when card USD balance exists without altering accounting', () => {
+    const cardUsdAcc = makeAccount({
+      id: 14,
+      code: '2.1.01.05',
+      name: 'Tarjetas de Crédito USD',
+      kind: 'liability',
+      nature: 'credit',
+    });
+    const ds: DomesticSiteDataset = {
+      ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
+      accounts: [...sampleAccounts, cardUsdAcc],
+      journalEntries: [
+        ...sampleEntries,
+        {
+          id: 12,
+          personaPadreId: 1,
+          entryNumber: 12,
+          entryDate: '2026-12-26',
+          description: 'Resumen Tarjeta ARS',
+          lines: [
+            { id: 30, personaPadreId: 1, accountId: 18, debit: 488000, credit: 0, memo: 'Consumo + percepciones' },
+            { id: 31, personaPadreId: 1, accountId: 13, debit: 0, credit: 488000, memo: 'Tarjeta' },
+          ],
+        },
+        {
+          id: 13,
+          personaPadreId: 1,
+          entryNumber: 13,
+          entryDate: '2026-12-15',
+          description: '[TARJETA USD] Supabase',
+          lines: [
+            { id: 32, personaPadreId: 1, accountId: 18, debit: 100, credit: 0, memo: 'USD 100' },
+            { id: 33, personaPadreId: 1, accountId: 14, debit: 0, credit: 100, memo: 'USD 100' },
+          ],
+        },
+      ],
+      transactions: [
+        {
+          id: 'tx-percep-1',
+          description: '[TARJETA] Percepción Ingresos Brutos',
+          amount: 100000,
+          direction: 'expense',
+          paymentMethod: 'Tarjeta de Crédito',
+          occurredOn: '2026-12-26',
+          counterparty: 'Rentas / IIBB',
+          classificationAccountId: 18,
+          operationType: 'compra',
+        },
+      ],
+    };
+
+    const flow = selectFlowProjection(ds, '2026-12', ['2026-12', '2027-01', '2027-02']);
+    // Real cardDebt stays 500000 (12000 + 488000); projected January ARS payment deducts 100000 perception -> 400000
+    expect(flow.arsCols[1].cuotasTarjeta).toBe(400000);
+    const detailSumJan = flow.flowDetails.cuotasTarjeta.reduce((s, r) => s + (r.values[1] ?? 0), 0);
+    expect(Math.round(detailSumJan * 100) / 100).toBe(-400000);
+    const percepRow = flow.flowDetails.cuotasTarjeta.find((r) => r.id === 'fc-tc-percepciones-usd');
+    expect(percepRow?.values[1]).toBe(100000);
+    expect(percepRow?.subItems).toHaveLength(1);
+  });
+
   it('discounts real cash/bank spending from Azar, Ocio and Almacén budgets and populates subItems', () => {
     const ds: DomesticSiteDataset = {
       ...makeDataset(createDefaultPeriodFilter(undefined, 'todos')),
