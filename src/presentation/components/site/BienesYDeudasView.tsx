@@ -19,6 +19,7 @@ import { Creditor } from '../../../../acreedores/domain/creditor';
 import { confirmDomesticAction } from '../DomesticConfirmation';
 import { FormattedNumberInput } from '../FormattedNumberInput';
 import { SiteColumn, SiteSortableTable, formatArs } from './SitePrimitives';
+import { SiteSelect } from './SiteSelect';
 import type { SourceDrilldownRequest } from './SourceDrilldownDrawer';
 
 interface BienesYDeudasViewProps {
@@ -744,17 +745,19 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-medium text-[var(--muted)]">Tipo *</label>
-                  <select
+                  <SiteSelect
+                    ariaLabel="Tipo de bien"
                     value={assetCategory}
-                    onChange={(e) => setAssetCategory(e.target.value as FixedAssetCategory)}
-                    className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm text-[var(--text)]"
-                  >
-                    <option value="inmuebles">Inmueble</option>
-                    <option value="vehiculos">Vehículo</option>
-                    <option value="muebles">Mueble / Hogar</option>
-                    <option value="tecnologia">Tecnología</option>
-                    <option value="instalaciones">Otro bien</option>
-                  </select>
+                    onChange={(val) => setAssetCategory(val as FixedAssetCategory)}
+                    options={[
+                      { value: 'inmuebles', label: 'Inmueble' },
+                      { value: 'vehiculos', label: 'Vehículo' },
+                      { value: 'muebles', label: 'Mueble / Hogar' },
+                      { value: 'tecnologia', label: 'Tecnología' },
+                      { value: 'instalaciones', label: 'Otro bien' },
+                    ]}
+                    className="w-full"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block font-medium text-[var(--muted)]">Fecha</label>
@@ -834,14 +837,16 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block font-medium text-[var(--muted)]">Tipo de acreedor</label>
-                  <select
+                  <SiteSelect
+                    ariaLabel="Tipo de acreedor"
                     value={creditorKind}
-                    onChange={(e) => setCreditorKind(e.target.value as 'organization' | 'person')}
-                    className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-sm text-[var(--text)]"
-                  >
-                    <option value="organization">Entidad / Banco</option>
-                    <option value="person">Persona / Familiar</option>
-                  </select>
+                    onChange={(val) => setCreditorKind(val as 'organization' | 'person')}
+                    options={[
+                      { value: 'organization', label: 'Entidad / Banco' },
+                      { value: 'person', label: 'Persona / Familiar' },
+                    ]}
+                    className="w-full"
+                  />
                 </div>
               </div>
 
@@ -955,17 +960,16 @@ export const BienesYDeudasView: React.FC<BienesYDeudasViewProps> = ({
                     <span>Descontar de mi Caja / Banco ahora</span>
                   </label>
                   {deductFromCash && (
-                    <select
+                    <SiteSelect
+                      ariaLabel="Cuenta de origen"
                       value={paySourceAccountId}
-                      onChange={(e) => setPaySourceAccountId(e.target.value)}
-                      className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--panel)] px-2.5 text-xs text-[var(--text)]"
-                    >
-                      {liquidAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.name} ({formatArs(acc.currentBalance)})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setPaySourceAccountId}
+                      options={liquidAccounts.map((acc) => ({
+                        value: String(acc.id),
+                        label: `${acc.name} (${formatArs(acc.currentBalance)})`,
+                      }))}
+                      className="w-full bg-[var(--panel)] text-xs"
+                    />
                   )}
                 </div>
               )}

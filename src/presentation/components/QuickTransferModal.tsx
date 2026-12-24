@@ -4,6 +4,7 @@ import { DomAccountDTO } from '../../domain/repositories/IAccountingRepository';
 import { argentinaDate } from '../../domain/shared/argentinaDate';
 import { Money } from '../../domain/shared/Money';
 import { FormattedNumberInput } from './FormattedNumberInput';
+import { SiteSelect } from './site/SiteSelect';
 
 export interface QuickTransferData {
   fromAccountId: number;
@@ -109,34 +110,32 @@ export const QuickTransferModal: React.FC<QuickTransferModalProps> = ({
 
           <div>
             <label htmlFor="transfer-from" className="block font-bold text-gray-700 dark:text-gray-300 mb-1">Sale de *</label>
-            <select
+            <SiteSelect
               id="transfer-from"
+              ariaLabel="Sale de"
               value={fromAccountId}
-              onChange={(e) => setFromAccountId(e.target.value)}
-              className="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-[#1E293B] p-2.5 text-gray-900 dark:text-white font-medium"
-            >
-              {liquidAccounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.name} ({Money.fromAmount(acc.currentBalance).toFormattedString()})
-                </option>
-              ))}
-            </select>
+              onChange={setFromAccountId}
+              options={liquidAccounts.map((acc) => ({
+                value: String(acc.id),
+                label: `${acc.name} (${Money.fromAmount(acc.currentBalance).toFormattedString()})`,
+              }))}
+              className="w-full font-medium"
+            />
           </div>
 
           <div>
             <label htmlFor="transfer-to" className="block font-bold text-gray-700 dark:text-gray-300 mb-1">Entra en *</label>
-            <select
+            <SiteSelect
               id="transfer-to"
+              ariaLabel="Entra en"
               value={toAccountId}
-              onChange={(e) => setToAccountId(e.target.value)}
-              className="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-[#1E293B] p-2.5 text-gray-900 dark:text-white font-medium"
-            >
-              {liquidAccounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.name} ({Money.fromAmount(acc.currentBalance).toFormattedString()})
-                </option>
-              ))}
-            </select>
+              onChange={setToAccountId}
+              options={liquidAccounts.map((acc) => ({
+                value: String(acc.id),
+                label: `${acc.name} (${Money.fromAmount(acc.currentBalance).toFormattedString()})`,
+              }))}
+              className="w-full font-medium"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">

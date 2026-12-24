@@ -23,6 +23,7 @@ import { TransactionItem } from './TransactionsPanel';
 import { argentinaDate } from '../../domain/shared/argentinaDate';
 import { DomAccountDTO } from '../../domain/repositories/IAccountingRepository';
 import { ReceiptDraft } from '../../domain/receipts/ReceiptDraft';
+import { SiteSelect } from './site/SiteSelect';
 import { PurchaseItemInput, validatePurchaseItems } from '../../domain/consumption/Consumption';
 import { PurchaseItemsEditor } from './PurchaseItemsEditor';
 import { PlannedCard, validPlanDate } from '../../domain/cashflow/MonthlyCashPlan';
@@ -658,16 +659,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <label htmlFor="transaction-card-select" className="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">
                     Tarjeta específica
                   </label>
-                  <select
+                  <SiteSelect
                     id="transaction-card-select"
+                    size="sm"
+                    ariaLabel="Tarjeta específica"
                     value={selectedCardId}
-                    onChange={(e) => setSelectedCardId(e.target.value)}
-                    className="w-full border border-gray-300 dark:border-gray-700 rounded-xl p-2 bg-white dark:bg-[#1E293B] text-gray-900 dark:text-white text-xs font-medium"
-                  >
-                    {cards.filter(c => c.active !== false).map(c => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
+                    onChange={setSelectedCardId}
+                    options={cards
+                      .filter((c) => c.active !== false)
+                      .map((c) => ({ value: String(c.id), label: c.name }))}
+                    className="w-full font-medium"
+                  />
                 </div>
               )}
             </div>

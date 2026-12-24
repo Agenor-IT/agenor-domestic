@@ -5,6 +5,7 @@ import {
   PeriodFilterState,
   createDefaultPeriodFilter,
 } from '../../../domain/shared/PeriodFilter';
+import { SiteSelect } from './SiteSelect';
 
 interface PeriodFilterBarProps {
   filter: PeriodFilterState;
@@ -28,6 +29,19 @@ const MODE_OPTIONS: { value: PeriodFilterMode; label: string }[] = [
   { value: 'cuatrimestre', label: 'Cuatrimestre' },
   { value: 'anio', label: 'Año' },
   { value: 'periodo', label: 'Período personalizado' },
+];
+
+const TRIMESTRE_OPTIONS = [
+  { value: '1', label: 'Ene–mar' },
+  { value: '2', label: 'Abr–jun' },
+  { value: '3', label: 'Jul–sep' },
+  { value: '4', label: 'Oct–dic' },
+];
+
+const CUATRIMESTRE_OPTIONS = [
+  { value: '1', label: 'Ene–abr' },
+  { value: '2', label: 'May–ago' },
+  { value: '3', label: 'Sep–dic' },
 ];
 
 const inputClass =
@@ -102,23 +116,19 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
           onSubmit={handleSubmit}
           className="flex flex-wrap items-end gap-2.5"
         >
-          <div className="flex flex-col gap-1">
+          <div className="flex w-full flex-col gap-1 sm:w-auto">
             <label htmlFor="period-mode" className="text-[11px] font-medium text-[var(--muted)]">
               Filtrar por
             </label>
-            <select
+            <SiteSelect
               id="period-mode"
               name="filtro"
+              ariaLabel="Filtrar por"
               value={draft.mode}
-              onChange={(e) => setDraft((prev) => ({ ...prev, mode: e.target.value as PeriodFilterMode }))}
-              className={inputClass}
-            >
-              {MODE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setDraft((prev) => ({ ...prev, mode: val as PeriodFilterMode }))}
+              options={MODE_OPTIONS}
+              className="w-full sm:w-auto sm:min-w-[11.5rem]"
+            />
           </div>
 
           {draft.mode === 'dia' && (
@@ -186,39 +196,34 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
           )}
 
           {draft.mode === 'trimestre' && (
-            <div className="flex flex-col gap-1">
+            <div className="flex w-full flex-col gap-1 sm:w-auto">
               <label htmlFor="period-trimestre" className="text-[11px] font-medium text-[var(--muted)]">
                 Trimestre
               </label>
-              <select
+              <SiteSelect
                 id="period-trimestre"
+                ariaLabel="Trimestre"
                 value={draft.trimestre}
-                onChange={(e) => setDraft((prev) => ({ ...prev, trimestre: e.target.value as '1' | '2' | '3' | '4' }))}
-                className={inputClass}
-              >
-                <option value="1">Ene–mar</option>
-                <option value="2">Abr–jun</option>
-                <option value="3">Jul–sep</option>
-                <option value="4">Oct–dic</option>
-              </select>
+                onChange={(val) => setDraft((prev) => ({ ...prev, trimestre: val as '1' | '2' | '3' | '4' }))}
+                options={TRIMESTRE_OPTIONS}
+                className="w-full sm:w-auto sm:min-w-[7.5rem]"
+              />
             </div>
           )}
 
           {draft.mode === 'cuatrimestre' && (
-            <div className="flex flex-col gap-1">
+            <div className="flex w-full flex-col gap-1 sm:w-auto">
               <label htmlFor="period-cuatrimestre" className="text-[11px] font-medium text-[var(--muted)]">
                 Cuatrimestre
               </label>
-              <select
+              <SiteSelect
                 id="period-cuatrimestre"
+                ariaLabel="Cuatrimestre"
                 value={draft.cuatrimestre}
-                onChange={(e) => setDraft((prev) => ({ ...prev, cuatrimestre: e.target.value as '1' | '2' | '3' }))}
-                className={inputClass}
-              >
-                <option value="1">Ene–abr</option>
-                <option value="2">May–ago</option>
-                <option value="3">Sep–dic</option>
-              </select>
+                onChange={(val) => setDraft((prev) => ({ ...prev, cuatrimestre: val as '1' | '2' | '3' }))}
+                options={CUATRIMESTRE_OPTIONS}
+                className="w-full sm:w-auto sm:min-w-[7.5rem]"
+              />
             </div>
           )}
 

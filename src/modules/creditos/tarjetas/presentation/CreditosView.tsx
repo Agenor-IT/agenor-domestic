@@ -8,6 +8,7 @@ import {
   formatArs,
   formatUsd,
 } from '../../../../presentation/components/site/SitePrimitives';
+import { SiteSelect } from '../../../../presentation/components/site/SiteSelect';
 import type { SourceDrilldownRequest } from '../../../../presentation/components/site/SourceDrilldownDrawer';
 import {
   computeCardRowAvailable,
@@ -410,14 +411,16 @@ export const CreditosView: React.FC<CreditosViewProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-[var(--muted)] mb-1">Estado</label>
-                <select
+                <SiteSelect
+                  ariaLabel="Estado"
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as CardLineStatus)}
-                  className="h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 text-sm text-[var(--text)]"
-                >
-                  <option value="active">Activa</option>
-                  <option value="inactive">Inactiva</option>
-                </select>
+                  onChange={(val) => setStatus(val as CardLineStatus)}
+                  options={[
+                    { value: 'active', label: 'Activa' },
+                    { value: 'inactive', label: 'Inactiva' },
+                  ]}
+                  className="w-full"
+                />
               </div>
             </div>
 

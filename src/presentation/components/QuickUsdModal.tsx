@@ -4,6 +4,7 @@ import { DomAccountDTO } from '../../domain/repositories/IAccountingRepository';
 import { argentinaDate } from '../../domain/shared/argentinaDate';
 import { Money } from '../../domain/shared/Money';
 import { FormattedNumberInput } from './FormattedNumberInput';
+import { SiteSelect } from './site/SiteSelect';
 
 export interface QuickUsdData {
   action: 'buy' | 'sell';
@@ -134,18 +135,17 @@ export const QuickUsdModal: React.FC<QuickUsdModalProps> = ({
             <label htmlFor="usd-ars-account" className="block font-bold text-gray-700 dark:text-gray-300 mb-1">
               {action === 'buy' ? 'Cuenta en pesos con la que pagás *' : 'Cuenta en pesos donde ingresan *'}
             </label>
-            <select
+            <SiteSelect
               id="usd-ars-account"
+              ariaLabel="Cuenta en pesos"
               value={arsAccountId}
-              onChange={(e) => setArsAccountId(e.target.value)}
-              className="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-[#1E293B] p-2.5 text-gray-900 dark:text-white font-medium"
-            >
-              {arsAccounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.name} ({Money.fromAmount(acc.currentBalance).toFormattedString()})
-                </option>
-              ))}
-            </select>
+              onChange={setArsAccountId}
+              options={arsAccounts.map((acc) => ({
+                value: String(acc.id),
+                label: `${acc.name} (${Money.fromAmount(acc.currentBalance).toFormattedString()})`,
+              }))}
+              className="w-full font-medium"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">

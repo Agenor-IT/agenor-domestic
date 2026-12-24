@@ -23,6 +23,7 @@ import {
 } from '../../../application/home/HomeDueTasks';
 import type { DomesticSiteDataset } from '../../../application/site/SiteAnalyticsSelectors';
 import { DomExpenseReceipt } from '../../../domain/expenses/DomExpenseReceipt';
+import { SiteSelect } from './SiteSelect';
 import { argentinaDate } from '../../../domain/shared/argentinaDate';
 import { formatDateShort } from '../../../domain/shared/PeriodFilter';
 import { confirmDomesticAction } from '../DomesticConfirmation';
@@ -427,19 +428,21 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <SiteSelect
+              size="sm"
+              ariaLabel="Filtrar por tipo"
               value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value as KindFilter)}
-              aria-label="Filtrar por tipo"
-              className="h-8 rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--text)] focus:border-[var(--navy)] focus:outline-none"
-            >
-              <option value="todos">Tipo: Todos</option>
-              <option value="deuda">Deudas</option>
-              <option value="tarjeta">Tarjetas</option>
-              <option value="egreso">Vencimientos</option>
-              <option value="ipc">IPC</option>
-              <option value="recordatorio">Manuales</option>
-            </select>
+              onChange={(val) => setKindFilter(val as KindFilter)}
+              options={[
+                { value: 'todos', label: 'Tipo: Todos' },
+                { value: 'deuda', label: 'Deudas' },
+                { value: 'tarjeta', label: 'Tarjetas' },
+                { value: 'egreso', label: 'Vencimientos' },
+                { value: 'ipc', label: 'IPC' },
+                { value: 'recordatorio', label: 'Manuales' },
+              ]}
+              className="w-full sm:w-auto sm:min-w-[8.75rem] font-medium"
+            />
 
             <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--bg)] p-0.5">
               {(
